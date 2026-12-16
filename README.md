@@ -1,90 +1,64 @@
-# Cost Basis Tracker
+# TableSalt
 
-**Simple, private, local-first tracker for your token purchases, swaps, sells, and other assets (precious metals, etc.).**
+A personal wealth tracker for crypto, stocks, and metals. Manual buy/sell transaction input, live price fetch via CoinGecko (free tier), portfolio P&L display, AI chat advisor, JSON+CSV backup export. API keys stored in secure storage and never included in backups.
 
-It automatically handles the annoying math: when you buy ADA to then swap for IAG (or any multi-hop trade), the cost basis follows the tokens so you always know your **true USD cost per token** for whatever you're holding.
+## Architecture
 
-## Why this exists
-You told me exactly what you needed:
-- Track buys/sells/swaps across assets
-- "I spent $X on ADA → swapped Y ADA for Z IAG" → app figures out effective cost per IAG
-- Aggregate view of all bags + total capital deployed
-- Simple enough to start today, powerful enough to evolve with your portfolio (crypto + metals + whatever)
+- **Models** (`lib/models/`): Plain Dart classes for `Asset`, `TransactionRecord`, and enums (`AssetType`, `TxType`) with `toMap()`/`fromMap()` serialization.
+- **Services** (`lib/services/`):
+  - `DatabaseService`: SQLite via sqflite on the app's documents directory; manages assets + transactions tables.
+  - `PriceService`: abstract interface + CoinGecko implementation (free tier, no API key required).
+  - `AiChatService`: OpenAI-compatible chat client for the advisor screen.
+  - `SettingsService`: wraps `flutter_secure_storage` for API keys and AI config; secrets never appear in backups.
+  - `BackupService`: writes JSON/CSV to temp dir then hands them to the OS share sheet via share_plus.
+- **Providers** (`lib/providers/services_provider.dart`): Riverpod 3.x providers using plain `Provider(...)` / `FutureProvider` function API (no codegen, no riverpod_generator).
+- **Screens** (`lib/screens/`):
+  - `HomeScreen`: thin AppBar + bottom navigation (Portfolio / AI Advisor / Settings tabs via IndexedStack).
+  - `PortfolioTab`: asset list from DB, placeholder total-value card, pull-to-refresh for live prices.
+  - `AddTransactionScreen`: full-screen form with validation; saves to SQLite and pops with success snackbar.
+  - `AiChatScreen`: chat UI backed by the configured endpoint; shows error bubble when not configured.
+  - `SettingsScreen`: AI advisor config (base URL + model), backup export buttons, About one-liner.
+- **Theme** (`lib/theme/app_theme.dart`): Material 3 dark theme with salt-white seed accent.
 
-This is **v1** — solid foundation. We can add CSV import from explorers/CEX, price APIs, charts, tax reports (realized + holdings), multi-wallet tags, staking rewards handling, mobile APK (via Flet/Flutter), etc. as you need it.
+## Dependencies
 
-## Quick Start (Desktop / Laptop)
+All listed in `pubspec.yaml`:
+- `flutter_riverpod ^3.5.0` — state management (hand-written providers, no codegen)
+- `sqflite ^2.4.7` + `path_provider ^2.1.6` — local database and file paths
+- `dio ^5.11.1` — HTTP client for CoinGecko prices and AI chat
+- `flutter_secure_storage ^11.2.0` — secure API key storage
+- `share_plus ^13.3.1` — backup export via OS share sheet
+- `intl ^0.20.3` — date/number formatting (available for future use)
 
-1. **Install Python 3.10+** (if you don't have it)
+No new packages required beyond those already listed in pubspec.yaml.
 
-2. **Download the files** (app.py + requirements.txt + this README) into a folder, e.g. `~/cost-basis-tracker/`
+## How to Build
 
-3. Open terminal in that folder and run:
-   ```bash
-   pip install -r requirements.txt
-   streamlit run app.py
-   ```
+```bash
+# Get dependencies
+flutter pub get
 
-4. Your browser will open automatically at `http://localhost:8501`
+# Run on a connected device or emulator
+flutter run
 
-5. **Start using it!** Add your historical transactions in the "Add Transaction" tab (backdate them with the date picker). The Dashboard updates live with correct cost basis.
+# Build release APK
+flutter build apk --release
+```
 
-**Data location**: A file called `cost_basis_tracker.db` is created in the same folder. **Back it up regularly** (copy the whole folder or just the .db file). It's your entire history.
+The output APK is at `build/app/outputs/flutter-apk/app-release.apk`. Copy it to your Android device and sideload (enable "Install from unknown sources" in settings if prompted).
 
-## Using on Android / Phone
+## Key Storage
 
-**Recommended (easiest):**
-- Run the app on your computer/laptop (leave it running or start when needed)
-- Access from phone browser on same WiFi: `http://YOUR-COMPUTER-IP:8501`
-- Or use a free tunnel like **ngrok** (`ngrok http 8501`) or **Tailscale** / **Cloudflare Tunnel** for secure remote access from anywhere.
+API keys and AI config live in secure storage (`flutter_secure_storage`), never in the database or backups. Configure them via the Settings screen:
+- **AI Advisor**: base URL + model for any OpenAI-compatible endpoint (e.g., `https://inference-api.nousresearch.com/v1`).
+- Optional API keys for CoinGecko/Alpha Vantage are supported by the service layer but not yet exposed in UI.
 
-**"App-like" feel on Android**:
-- Open in Chrome → Menu → "Add to home screen"
-- It will feel like a native app (fullscreen, icon). Works offline after first load for the UI (data is local to the server though).
+## Backup
 
-**Future native APK**: We can convert this to a proper Android/iOS app using [Flet](https://flet.dev) (Python → Flutter) or Flutter directly. Let me know when you're ready and we'll do it.
+Settings → Export JSON or Export CSV writes a file to the temp directory and opens the OS share sheet (SharePlus). Backups contain assets + transactions only — API keys never leave the device. Import is manual for now; future versions may add restore-from-backup.
 
-## How the Cost Basis Math Works
+## Notes
 
-This uses **average cost basis with cost transfer on swaps** (perfect for what you described).
-
-**Your exact example**:
-1. Buy 100 ADA for $100 USD → ADA now has `qty=100`, `cost_basis=$100` → avg cost $1.00/ADA
-2. Swap 100 ADA → 50 IAG (with $0.50 fee)
-   - Cost transferred from ADA to IAG: $100
-   - Fee added to IAG cost basis
-   - **IAG now shows avg cost ≈ $2.01 / IAG**
-   - ADA holdings → 0
-
-The Dashboard always shows:
-- Per-asset: Quantity, Avg Cost per unit, Total Cost Basis, Est. Value (using *your* prices), Unrealized P/L
-- Portfolio totals + Realized P/L from all sells to date
-
-**Deposits / Airdrops / Staking rewards**: Currently added with $0 cost basis (common for "free" receives). You can note the FMV in the notes field for your own records/taxes. We can enhance later to support assigned cost basis on deposits.
-
-**Precious metals**: Just treat GOLD/SILVER as assets with unit "oz". Enter current spot price in the Prices tab.
-
-## Tips for Best Results
-- Be as accurate as possible with amounts, dates, and fees.
-- For CEX buys then withdraw to self-custody: record as one Buy (the total USD out + any withdrawal fee).
-- For complex DeFi (multiple swaps in one tx, or fees paid in the token): approximate or split into multiple entries. Future versions can support more granular "internal tx" logging.
-- Update prices in the **Prices** tab regularly for meaningful P/L numbers (or leave at 0 if you only care about cost basis tracking).
-- The transaction history is **immutable log** — deletes are possible but use sparingly (it changes all downstream calculations).
-
-## What's Next? (Evolving with you)
-Tell me what you want to add first:
-- CSV bulk import (from Cardano explorer, CEX exports, Koinly, etc.)
-- Automatic price fetch (CoinGecko, etc. for ADA/IAG/BTC — metals too)
-- Charts (cost basis vs time, allocation pie, P/L over time)
-- Tax-ready reports (long/short term gains, cost basis per lot if we switch to FIFO later)
-- Wallet connect / on-chain sync (read-only)
-- Multiple portfolios or tags (e.g. "DeFi bags", "Metals stack", "Kids college fund")
-- Mobile native app (APK + iOS)
-- Integration with your restaurant business? (separate P&L tracker?)
-
-This is **your** tool. It starts simple exactly as you asked and grows as your needs (and bags) grow.
-
-## Support / Feedback
-If anything breaks or the math doesn't feel right on your real data, paste the transaction details (or export the .db) and I'll debug/fix immediately. We're building this together.
-
-Enjoy tracking your bags without the spreadsheet pain! 🚀
+- Dark theme by default (Material 3 with salt-white accents).
+- Mobile-first UI: thin AppBar, bottom navigation, full-screen content canvas. No desktop sidebars.
+- All providers are hand-written using Riverpod 3.x plain function API (`Provider(...)`, `FutureProvider(...)`); no riverpod_generator or codegen.

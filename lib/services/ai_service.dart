@@ -1,0 +1,73 @@
+import 'package:dio/dio.dart';
+
+/// Thrown when AI chat is misconfigured or the request fails.
+class AiServiceException implements Exception {
+  const AiServiceException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'AiServiceException: $message';
+}
+
+/// OpenAI-compatible chat client used by the advisor screen.
+class AiChatService {
+  AiChatService({required this.baseUrl, required this.apiKey, required this.model});
+
+  /// Full base URL including /v1 if applicable; empty means "not configured".
+  final String baseUrl;
+  final String apiKey;
+
+  /// Model id passed to the chat/completions endpoint.
+  final String model;
+
+  bool get isConfigured => baseUrl.trim().isNotEmpty && model.trim().isNotEmpty;
+
+  /// Sends [question] with prior conversation turns ([history] as
+  /// {role: user|assistant, content: ...}) and returns assistant text.
+  Future<String> ask(String question, List<Map<String, String>> history) async {
+    if (baseUrl.trim().isEmpty || model.trim().isEmpty) {
+      throw const AiServiceException(
+        'AI advisor is not configured. Open Settings → AI Advisor and set the base URL and model.',
+      );
+    }
+
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 60),
+        headers: <String, String>{
+          'Content-Type': 'application/json',
+          if (apiKey.trim().isNotEmpty) 'Authorization': 'Bearer ${apiKey.trim()}',
+        },
+      ),
+    );
+
+    final messages = <Map<String, String>>[...history, {'role': 'user', 'content': question}];
+
+    try {
+      final response = await dio.post<dynamic>(
+        '/chat/completions',
+        data: <String, dynamic>{
+          'model': model.trim(),
+          'messages': messages,
+        },
+      );
+      final body = response.data;
+      if (body is! Map) {
+        throw const AiServiceException('Unexpected AI response shape');
+      }
+      final choices = body['choices'];
+      if (choices is List && choices.isNotEmpty && choices.first is Map) {
+        final message = (choices.first as Map)['message'];
+        if (message is Map && message['content'] != null) return '${message['content']}';
+      }
+      throw const AiServiceException('AI returned no assistant content');
+    } on AiServiceException {
+      rethrow;
+    } catch (e) {
+      throw AiServiceException('AI request failed: $e');
+    }
+  }
+}

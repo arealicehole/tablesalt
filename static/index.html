@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#090C12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Table Salt — Cost Basis</title>
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Thin Sticky HUD Header -->
+    <header class="hud-header">
+      <div class="hud-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.5L20 7.2V16.8L12 21.5L4 16.8V7.2L12 2.5Z" stroke="#F2B83B" stroke-width="1.8" fill="rgba(242,184,59,0.12)"/>
+            <path d="M12 2.5V21.5M4 7.2L12 12L20 7.2" stroke="#F2B83B" stroke-width="1.4" stroke-opacity="0.75"/>
+          </svg>
+        </span>
+        <span class="brand-name">Table Salt</span>
+      </div>
+
+      <div class="hud-controls">
+        <div class="seg-mini" role="tablist" aria-label="View Lens">
+          <button id="lens-fiat" class="seg-mini-btn active" data-lens="fiat" role="tab" aria-selected="true">Fiat</button>
+          <button id="lens-stack" class="seg-mini-btn" data-lens="stack" role="tab" aria-selected="false">Cypher</button>
+        </div>
+        <button id="btn-refresh-all" class="icon-btn" title="Refresh live prices" aria-label="Refresh live prices">
+          <span class="live-dot" id="live-dot"></span>
+          <svg class="refresh-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+            <path d="M16 16h5v5"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Canvas -->
+    <main class="main-canvas">
+      <!-- TAB 1: OVERVIEW -->
+      <section id="tab-overview" class="tab-view active" data-tab="overview">
+        <div class="overview-grid">
+          <div class="overview-col-main">
+            <!-- Hero Balance Card -->
+            <div class="card hero-card">
+              <div class="hero-top">
+                <span class="eyebrow" id="hero-eyebrow">Total Portfolio</span>
+                <span class="meta-pill" id="price-status">Loading…</span>
+              </div>
+              <div class="hero-balance-row">
+                <div class="hero-value tabular" id="hero-value">$0.00</div>
+                <div class="hero-delta tabular" id="hero-delta">—</div>
+              </div>
+              <div class="kpi-grid" id="hero-kpis"></div>
+              <div class="lens-note" id="lens-note"></div>
+            </div>
+
+            <!-- Interactive Charts Card -->
+            <div class="card chart-card">
+              <div class="card-header">
+                <span class="card-title">Analytics</span>
+                <div class="seg-tabs" role="tablist" aria-label="Chart type">
+                  <button class="seg-tab active" data-chart="allocation">Allocation</button>
+                  <button class="seg-tab" data-chart="comparison">Value vs Cost</button>
+                  <button class="seg-tab" data-chart="timeline">Capital Flow</button>
+                </div>
+              </div>
+              <div id="chart-stage" class="chart-stage"></div>
+            </div>
+          </div>
+
+          <div class="overview-col-side">
+            <!-- Holdings List -->
+            <div class="card holdings-card">
+              <div class="card-header">
+                <span class="card-title">Holdings <span class="count-badge" id="holdings-count">0</span></span>
+                <div class="sort-group" aria-label="Sort holdings">
+                  <button class="sort-btn active" data-sort="value">Value</button>
+                  <button class="sort-btn" data-sort="pnl">P/L</button>
+                  <button class="sort-btn" data-sort="name">A–Z</button>
+                </div>
+              </div>
+              <div id="holdings-list" class="holdings-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: TRADE / RECORD -->
+      <section id="tab-trade" class="tab-view" data-tab="trade">
+        <div class="card trade-card">
+          <div class="card-header">
+            <span class="card-title">Record Transaction</span>
+          </div>
+          <div class="trade-modes" role="tablist">
+            <button class="trade-mode-btn active" data-mode="ai">AI Parse</button>
+            <button class="trade-mode-btn" data-mode="Buy">Buy</button>
+            <button class="trade-mode-btn" data-mode="Swap">Swap</button>
+            <button class="trade-mode-btn" data-mode="Sell">Sell</button>
+            <button class="trade-mode-btn" data-mode="Spend">Spend</button>
+          </div>
+          <div id="trade-body" class="trade-body"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: ACTIVITY / HISTORY -->
+      <section id="tab-activity" class="tab-view" data-tab="activity">
+        <div class="card activity-card">
+          <div class="card-header">
+            <span class="card-title">Ledger <span class="count-badge" id="activity-count">0</span></span>
+            <a class="ghost-btn" href="/api/export/transactions.csv" download="tablesalt-transactions.csv">Export CSV</a>
+          </div>
+          <div class="filter-bar">
+            <input id="activity-search" class="field-input search-input" type="search" placeholder="Search notes, ticker, amount…" />
+            <select id="activity-asset-filter" class="field-input asset-select" aria-label="Filter by asset">
+              <option value="">All Assets</option>
+            </select>
+          </div>
+          <div class="chip-row" id="activity-type-chips">
+            <button class="chip active" data-type="All">All</button>
+            <button class="chip" data-type="Buy">Buy</button>
+            <button class="chip" data-type="Swap">Swap</button>
+            <button class="chip" data-type="Sell">Sell</button>
+            <button class="chip" data-type="Spend">Spend</button>
+            <button class="chip" data-type="Deposit">Deposit</button>
+          </div>
+          <div id="activity-list" class="activity-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: MARKET / PRICES & GUIDE -->
+      <section id="tab-market" class="tab-view" data-tab="market">
+        <div class="card market-card">
+          <div class="card-header">
+            <span class="card-title">Market &amp; Manual Prices</span>
+            <button id="btn-save-prices" class="primary-btn sm" disabled>Save Changes</button>
+          </div>
+          <p class="muted-note">Live CoinGecko quotes refresh automatically. Override any asset below (ideal for Gold, Silver, or illiquid tokens).</p>
+          <div id="prices-list" class="prices-list"></div>
+        </div>
+
+        <div class="card guide-card">
+          <details>
+            <summary class="guide-summary">How Cost Basis Works</summary>
+            <div class="guide-body">
+              <p><strong>Average cost basis with swap transfer.</strong> Cost enters only on fiat buys (or acquisition with known USD cost). When you swap Asset A → Asset B, the proportional cost basis follows into Asset B automatically—no realized P/L on swaps.</p>
+              <ul>
+                <li><strong>Buy:</strong> Spend $500 → 400 ADA ($1.25/ADA basis).</li>
+                <li><strong>Swap:</strong> 200 ADA → 150 IAG transfers $250 basis + fee to IAG.</li>
+                <li><strong>Sell:</strong> Converts back to USD and books realized P/L against average cost.</li>
+                <li><strong>Spend:</strong> Removes cost basis proportionally without booking realized P/L.</li>
+              </ul>
+              <p class="muted-note">Local-first SQLite ledger at <code>cost_basis_tracker.db</code>. History is strictly append-only.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Icon Tab Bar -->
+    <nav class="bottom-nav" aria-label="Primary navigation">
+      <button class="nav-item active" data-nav="overview">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z"/>
+        </svg>
+        <span>Overview</span>
+      </button>
+      <button class="nav-item" data-nav="trade">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M12 8v8M8 12h8"/>
+        </svg>
+        <span>Trade</span>
+      </button>
+      <button class="nav-item" data-nav="activity">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 6h16M4 12h16M4 18h10"/>
+        </svg>
+        <span>Ledger</span>
+      </button>
+      <button class="nav-item" data-nav="market">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 17l6-6 4 4 8-8"/>
+          <path d="M14 7h7v7"/>
+        </svg>
+        <span>Prices</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Slide-Up Asset Detail Sheet -->
+  <div id="asset-sheet-backdrop" class="sheet-backdrop hidden" aria-hidden="true">
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-handle"></div>
+      <div id="asset-sheet-content"></div>
+    </div>
+  </div>
+
+  <!-- Subtle Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js?v=5"></script>
+</body>
+</html>
