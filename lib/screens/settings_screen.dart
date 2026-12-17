@@ -22,6 +22,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final TextEditingController _alphaVantageKeyController = TextEditingController();
   final TextEditingController _coinGeckoKeyController = TextEditingController();
   bool _savingAi = false;
+  bool _disableThinking = false;
   bool _savingKeys = false;
   bool _exporting = false;
   bool _importing = false;
@@ -37,6 +38,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final baseUrl = await settings.getAiBaseUrl();
     final model = await settings.getAiModel();
     final aiKey = await settings.getAiAdvisorApiKey();
+    _disableThinking = await settings.getDisableThinking() ?? false;
     final avKey = await settings.getAlphaVantageApiKey();
     final cgKey = await settings.getCoinGeckoApiKey();
     if (!mounted) return;
@@ -69,6 +71,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         model: _modelController.text.trim(),
         apiKey: _aiKeyController.text.trim(),
       );
+      await settings.setDisableThinking(_disableThinking);
       // Rebuild aiServiceProvider with the new values.
       ref.read(aiConfigEpochProvider.notifier).state++;
       if (!mounted) return;
@@ -209,6 +212,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             labelText: 'API key (optional)',
             hintText: 'Leave blank if endpoint needs no auth',
           ),
+        ),
+        SwitchListTile(
+          title: Text('Disable thinking mode', style: TextStyle(color: kSaltWhite)),
+          subtitle: Text(
+            'Off = faster responses (recommended for Qwen-style models on ai-box)',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          value: _disableThinking,
+          onChanged: (v) => setState(() => _disableThinking = v),
         ),
         const SizedBox(height: 12),
         FilledButton(

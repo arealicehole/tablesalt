@@ -33,6 +33,7 @@ final FutureProvider<AiChatService> aiServiceProvider = FutureProvider<AiChatSer
     baseUrl: await settings.getAiBaseUrl() ?? '',
     apiKey: '',
     model: await settings.getAiModel() ?? '',
+    disableThinking: await settings.getDisableThinking() ?? false,
   );
 });
 

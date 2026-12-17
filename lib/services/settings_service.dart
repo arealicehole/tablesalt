@@ -17,6 +17,7 @@ class SettingsService {
   static const String aiBaseUrlKey = 'ai_base_url';
   static const String aiModelKey = 'ai_model';
   static const String aiAdvisorApiKey = 'ai_api_key';
+  static const String aiDisableThinkingKey = 'ai_disable_thinking';
   static const String coingeckoIdOverridesKey = 'coingecko_id_overrides';
 
   // ------------------------------------------------------------- API keys
@@ -63,6 +64,15 @@ class SettingsService {
   Future<String?> getAiModel() => _storage.read(key: aiModelKey);
 
   Future<String?> getAiAdvisorApiKey() => _storage.read(key: aiAdvisorApiKey);
+
+  /// Whether thinking mode should be disabled for Qwen-style models.
+  /// Returns null if not set (treated as false).
+  Future<bool?> getDisableThinking() async {
+    final raw = await _storage.read(key: aiDisableThinkingKey);
+    return raw == 'true';
+  }
+
+  Future<void> setDisableThinking(bool value) => _write(aiDisableThinkingKey, value ? 'true' : '');
 
   /// Persists AI advisor endpoint + model (and optional API key).
   Future<void> setAiConfig({required String baseUrl, required String model, String? apiKey}) async {

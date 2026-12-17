@@ -12,7 +12,7 @@ class AiServiceException implements Exception {
 
 /// OpenAI-compatible chat client used by the advisor screen.
 class AiChatService {
-  AiChatService({required this.baseUrl, required this.apiKey, required this.model});
+  AiChatService({required this.baseUrl, required this.apiKey, required this.model, this.disableThinking = false});
 
   /// Full base URL including /v1 if applicable; empty means "not configured".
   final String baseUrl;
@@ -20,6 +20,10 @@ class AiChatService {
 
   /// Model id passed to the chat/completions endpoint.
   final String model;
+
+  /// If true, sets `chat_template_kwargs: {enable_thinking: false}` so Qwen-style
+  /// thinking models skip reasoning tokens and respond faster. Default: false.
+  final bool disableThinking;
 
   bool get isConfigured => baseUrl.trim().isNotEmpty && model.trim().isNotEmpty;
 
@@ -35,8 +39,8 @@ class AiChatService {
     final dio = Dio(
       BaseOptions(
         baseUrl: baseUrl,
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 60),
+        connectTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 120),
         headers: <String, String>{
           'Content-Type': 'application/json',
           if (apiKey.trim().isNotEmpty) 'Authorization': 'Bearer ${apiKey.trim()}',
@@ -52,6 +56,8 @@ class AiChatService {
         data: <String, dynamic>{
           'model': model.trim(),
           'messages': messages,
+          'stream': true,
+          if (disableThinking) 'chat_template_kwargs': <String, dynamic>{'enable_thinking': false},
         },
       );
       final body = response.data;
