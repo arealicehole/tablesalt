@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
-import 'add_transaction_screen.dart';
 import 'ai_chat_screen.dart';
 import 'history_tab.dart';
 import 'portfolio_tab.dart';
@@ -52,16 +51,6 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Settings'),
         ],
       ),
-    );
-  }
-
-  /// Shared helper used by the portfolio tab to open the add-transaction form.
-  static void showAddTransaction(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (ctx) => const AddTransactionScreen(),
     );
   }
 }
