@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 
 /// Thrown when AI chat is misconfigured or the request fails.
@@ -56,7 +58,6 @@ class AiChatService {
         data: <String, dynamic>{
           'model': model.trim(),
           'messages': messages,
-          'stream': true,
           if (disableThinking) 'chat_template_kwargs': <String, dynamic>{'enable_thinking': false},
         },
       );
