@@ -60,6 +60,14 @@ class DatabaseService {
       "type TEXT NOT NULL DEFAULT 'crypto')",
     );
 
+    // Web-parity price store (manual overrides + last live snapshot).
+    await _db.execute(
+      'CREATE TABLE IF NOT EXISTS prices ('
+      'symbol TEXT PRIMARY KEY, '
+      'current_price_usd REAL DEFAULT 0, '
+      'updated_at TEXT)',
+    );
+
     final txnCols = await _db.rawQuery('PRAGMA table_info(transactions)');
     if (txnCols.isEmpty) {
       await _createLedgerTable();
@@ -494,6 +502,67 @@ class DatabaseService {
     await txn.insert('assets', <String, Object?>{'symbol': s, 'name': s, 'type': 'crypto'});
   }
 
-  /// Closes the underlying database (useful on app teardown / tests).
+  /// Last-known / manual USD prices keyed by UPPERCASE symbol (web `get_manual_prices`).
+  Future<Map<String, double>> getManualPrices() async {
+    await _ensureSchema();
+    final rows = await _db.query('prices');
+    final out = <String, double>{};
+    for (final r in rows) {
+      final sym = '${r['symbol']}'.toUpperCase();
+      out[sym] = _num(r['current_price_usd']);
+    }
+    return out;
+  }
+
+  /// Upsert price map (web `persist_prices_to_db`). Keys normalized UPPERCASE.
+  Future<void> persistPrices(Map<String, double> priceMap) async {
+    await _ensureSchema();
+    if (priceMap.isEmpty) return;
+    final now = DateTime.now().toIso8601String();
+    final batch = _db.batch();
+    for (final e in priceMap.entries) {
+      final sym = e.key.trim().toUpperCase();
+      if (sym.isEmpty) continue;
+      batch.insert(
+        'prices',
+        <String, Object?>{
+          'symbol': sym,
+          'current_price_usd': e.value,
+          'updated_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Price rows for the Prices UI: union of held symbols + any stored prices.
+  Future<List<Map<String, Object?>>> getPriceRows() async {
+    await _ensureSchema();
+    final holdings = await computeHoldings();
+    final stored = await _db.query('prices', orderBy: 'symbol ASC');
+    final bySym = <String, Map<String, Object?>>{};
+    for (final r in stored) {
+      final sym = '${r['symbol']}'.toUpperCase();
+      bySym[sym] = <String, Object?>{
+        'symbol': sym,
+        'current_price_usd': _num(r['current_price_usd']),
+        'updated_at': r['updated_at'],
+      };
+    }
+    for (final sym in holdings.keys) {
+      bySym.putIfAbsent(
+        sym,
+        () => <String, Object?>{
+          'symbol': sym,
+          'current_price_usd': 0.0,
+          'updated_at': null,
+        },
+      );
+    }
+    final keys = bySym.keys.toList()..sort();
+    return keys.map((k) => bySym[k]!).toList();
+  }
+
   Future<void> close() => _db.close();
 }

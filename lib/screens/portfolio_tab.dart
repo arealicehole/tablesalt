@@ -108,6 +108,33 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
         } catch (_) {}
       }
 
+      // Web resolve_market_prices: live wins; fill gaps from SQLite prices table.
+      final manual = await db.getManualPrices();
+      for (final s in symbols) {
+        final key = s.toLowerCase();
+        if (quotes.containsKey(key)) continue;
+        final px = manual[s.toUpperCase()];
+        if (px != null && px > 0) {
+          quotes[key] = PriceQuote(
+            symbol: key,
+            price: px,
+            source: 'manual',
+            resolvedId: 'db:$key',
+          );
+        }
+      }
+
+      // Persist live quotes so Prices tab / next cold start see them.
+      final toStore = <String, double>{};
+      for (final e in quotes.entries) {
+        if (e.value.source != 'manual') {
+          toStore[e.key] = e.value.price;
+        }
+      }
+      if (toStore.isNotEmpty) {
+        await db.persistPrices(toStore);
+      }
+
       if (!mounted) return;
       setState(() => _quotes = quotes);
 
@@ -115,7 +142,7 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
       final missing = symbols.where((s) => !quotes.containsKey(s.toLowerCase())).toList();
       final msg = missing.isEmpty
           ? 'Priced $priced/${symbols.length} holdings.'
-          : 'Priced $priced/${symbols.length}. Missing: ${missing.join(", ")}. Expand a row to set CoinGecko id.';
+          : 'Priced $priced/${symbols.length}. Missing: ${missing.join(", ")}. Set Prices tab or CoinGecko id.';
       messenger.showSnackBar(SnackBar(content: Text(msg)));
     } on PriceFetchException catch (e) {
       if (!mounted) return;
