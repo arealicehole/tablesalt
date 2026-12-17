@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/services_provider.dart';
+import '../services/portfolio_analytics.dart';
 import '../services/price_service.dart';
 import '../widgets/allocation_chart.dart';
+import '../widgets/capital_flow_chart.dart';
+import '../widgets/value_vs_cost_chart.dart';
 import 'add_transaction_screen.dart';
 
-/// Portfolio tab: holdings, live prices, allocation chart, expandable
-/// CoinGecko-id verification per ticker.
+/// Portfolio tab: Fiat/Cypher lens, KPI hero, chart modes, holdings sort.
 class PortfolioTab extends ConsumerStatefulWidget {
   const PortfolioTab({super.key});
 
@@ -18,7 +20,12 @@ class PortfolioTab extends ConsumerStatefulWidget {
 class _PortfolioTabState extends ConsumerState<PortfolioTab> {
   Map<String, PriceQuote> _quotes = <String, PriceQuote>{};
   bool _loadingPrices = false;
-  final Map<String, TextEditingController> _overrideControllers = <String, TextEditingController>{};
+  final Map<String, TextEditingController> _overrideControllers =
+      <String, TextEditingController>{};
+
+  String _lens = 'fiat'; // 'fiat' | 'stack'
+  String _chartMode = 'allocation'; // allocation | comparison | timeline
+  HoldingsSort _sort = HoldingsSort.value;
 
   TextEditingController _controllerFor(String sym, String initial) {
     final key = sym.toLowerCase();
@@ -34,6 +41,15 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Map<String, double> _pricesMap() {
+    final prices = <String, double>{};
+    for (final e in _quotes.entries) {
+      prices[e.key] = e.value.price;
+      prices[e.key.toUpperCase()] = e.value.price;
+    }
+    return prices;
   }
 
   Future<void> _refreshPrices() async {
@@ -123,13 +139,9 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
     await _refreshPrices();
   }
 
-  /// TSALT-2 in-app asset-type editor: classify a holding so price routing
-  /// sends it to the correct provider (crypto=CoinGecko, stock=Alpha Vantage,
-  /// metal=gold-api). Persists to the assets registry via setAssetType.
   Future<void> _saveAssetType(String sym, String type) async {
     final messenger = ScaffoldMessenger.of(context);
     await ref.read(databaseServiceProvider).setAssetType(sym, type);
-    // Force a rebuild so the chip reflects the persisted type.
     ref.read(assetListReloadProvider.notifier).state++;
     messenger.showSnackBar(SnackBar(
       content: Text('$sym is now $type — prices will use the ${_providerFor(type)} feed. Refreshing…'),
@@ -143,22 +155,43 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
         _ => 'CoinGecko',
       };
 
+  String _fmtUsd(double v, {int digits = 2}) => '\$${v.toStringAsFixed(digits)}';
+
+  String _fmtSignedUsd(double v) {
+    final sign = v >= 0 ? '+' : '';
+    return '$sign${_fmtUsd(v)}';
+  }
+
+  String _fmtSignedPct(double v) {
+    final sign = v >= 0 ? '+' : '';
+    return '$sign${v.toStringAsFixed(1)}%';
+  }
+
   @override
   Widget build(BuildContext context) {
     final db = ref.watch(databaseServiceProvider);
     ref.watch(assetListReloadProvider);
+    final prices = _pricesMap();
 
     return RefreshIndicator(
       onRefresh: _refreshPrices,
-      child: FutureBuilder<({Map<String, Map<String, double>> holdings, Map<String, String> types})>(
+      child: FutureBuilder<
+          ({
+            Map<String, Map<String, double>> holdings,
+            Map<String, String> types,
+            PortfolioSummary summary,
+            List<TimelinePoint> timeline,
+          })>(
         future: () async {
-          final results = await Future.wait<Object?>(<Future<Object?>>[
-            db.computeHoldings(),
-            db.getAssetTypes(),
-          ]);
+          final holdings = await db.computeHoldings();
+          final types = await db.getAssetTypes();
+          final summary = await PortfolioAnalytics.summarize(db: db, prices: prices);
+          final timeline = await PortfolioAnalytics.timeline(db: db);
           return (
-            holdings: results[0]! as Map<String, Map<String, double>>,
-            types: results[1]! as Map<String, String>,
+            holdings: holdings,
+            types: types,
+            summary: summary,
+            timeline: timeline,
           );
         }(),
         builder: (context, snapshot) {
@@ -174,40 +207,23 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
           final snap = snapshot.data!;
           final holdings = snap.holdings;
           final types = snap.types;
+          final summary = snap.summary;
+          final timeline = snap.timeline;
           final symbols = holdings.keys.toList();
 
-          double totalValue = 0.0;
-          for (final sym in symbols) {
-            final q = _quotes[sym.toLowerCase()];
-            if (q != null && holdings[sym] != null) {
-              totalValue += q.price * holdings[sym]!['qty']!;
-            }
-          }
+          final holdingRows = PortfolioAnalytics.sortHoldings(
+            PortfolioAnalytics.buildHoldingRows(holdings: holdings, prices: prices),
+            _sort,
+          );
+
+          final isFiat = _lens == 'fiat';
 
           return ListView(
             padding: const EdgeInsets.all(16),
             children: <Widget>[
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text('Portfolio value', style: Theme.of(context).textTheme.labelMedium),
-                      const SizedBox(height: 6),
-                      Text('\$${totalValue.toStringAsFixed(2)}',
-                          style: Theme.of(context).textTheme.headlineMedium),
-                      const SizedBox(height: 4),
-                      Text(
-                        _loadingPrices
-                            ? 'Fetching live prices…'
-                            : '${symbols.length} asset(s) held. Pull down to refresh prices.',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              _buildLensSeg(context),
+              const SizedBox(height: 12),
+              _buildHero(context, summary, isFiat),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -227,30 +243,23 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: <Widget>[
-                            Text('Allocation', style: Theme.of(context).textTheme.titleSmall),
-                            if (_quotes.isNotEmpty && _quotes.length < symbols.length)
-                              Tooltip(
-                                message:
-                                    'Priced assets use live market value; unpriced ones fall back to cost basis.',
-                                child: Icon(Icons.info_outline,
-                                    size: 16, color: Theme.of(context).colorScheme.outline),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        AllocationChart(
-                          slices: symbols.map((sym) {
-                            final held = holdings[sym]!;
-                            final q = _quotes[sym.toLowerCase()];
-                            final value = q != null
-                                ? q.price * held['qty']!
-                                : (held['cost_basis'] ?? 0.0);
-                            return AllocationSlice(sym, value <= 0 ? 0.01 : value);
-                          }).toList(),
-                        ),
+                        _buildChartSeg(context),
+                        const SizedBox(height: 10),
+                        if (_chartMode == 'allocation')
+                          AllocationChart(
+                            slices: holdingRows
+                                .map((r) => AllocationSlice(
+                                      r.symbol,
+                                      r.value > 0
+                                          ? r.value
+                                          : (r.costBasis > 0 ? r.costBasis : 0.01),
+                                    ))
+                                .toList(),
+                          )
+                        else if (_chartMode == 'comparison')
+                          ValueVsCostChart(rows: holdingRows)
+                        else
+                          CapitalFlowChart(points: timeline),
                       ],
                     ),
                   ),
@@ -270,6 +279,8 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
                 ],
               ),
               const SizedBox(height: 8),
+              _buildSortChips(context),
+              const SizedBox(height: 8),
               if (symbols.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 32),
@@ -279,13 +290,155 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
                   ),
                 )
               else
-                ...symbols.map(
-                  (sym) => _holdingCard(context, sym, holdings[sym]!, types[sym.toUpperCase()] ?? 'crypto'),
+                ...holdingRows.map(
+                  (row) => _holdingCard(
+                    context,
+                    row.symbol,
+                    holdings[row.symbol]!,
+                    types[row.symbol.toUpperCase()] ?? 'crypto',
+                  ),
                 ),
             ],
           );
         },
       ),
+    );
+  }
+
+  Widget _buildLensSeg(BuildContext context) {
+    return SegmentedButton<String>(
+      segments: const <ButtonSegment<String>>[
+        ButtonSegment<String>(value: 'fiat', label: Text('Fiat'), icon: Icon(Icons.attach_money)),
+        ButtonSegment<String>(value: 'stack', label: Text('Cypher'), icon: Icon(Icons.currency_bitcoin)),
+      ],
+      selected: <String>{_lens},
+      onSelectionChanged: (s) => setState(() => _lens = s.first),
+    );
+  }
+
+  Widget _buildChartSeg(BuildContext context) {
+    return SegmentedButton<String>(
+      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+      segments: const <ButtonSegment<String>>[
+        ButtonSegment<String>(value: 'allocation', label: Text('Alloc')),
+        ButtonSegment<String>(value: 'comparison', label: Text('Value')),
+        ButtonSegment<String>(value: 'timeline', label: Text('Flow')),
+      ],
+      selected: <String>{_chartMode},
+      onSelectionChanged: (s) => setState(() => _chartMode = s.first),
+    );
+  }
+
+  Widget _buildSortChips(BuildContext context) {
+    Widget chip(String label, HoldingsSort sort) {
+      return ChoiceChip(
+        label: Text(label),
+        selected: _sort == sort,
+        onSelected: (_) => setState(() => _sort = sort),
+      );
+    }
+
+    return Wrap(
+      spacing: 8,
+      children: <Widget>[
+        chip('Value', HoldingsSort.value),
+        chip('P/L', HoldingsSort.pnl),
+        chip('A–Z', HoldingsSort.name),
+      ],
+    );
+  }
+
+  Widget _buildHero(BuildContext context, PortfolioSummary s, bool isFiat) {
+    final theme = Theme.of(context);
+    final unCls = s.unrealizedPnl >= 0 ? const Color(0xFF9BDE6E) : const Color(0xFFFF6B6B);
+    final rlCls = s.realizedPnl >= 0 ? const Color(0xFF9BDE6E) : const Color(0xFFFF6B6B);
+    final stackCls = s.stackMultiple >= 1 ? const Color(0xFF9BDE6E) : const Color(0xFFFF6B6B);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              isFiat ? 'Total Portfolio' : 'Real Asset Stack',
+              style: theme.textTheme.labelMedium,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _fmtUsd(s.portfolioValue),
+              style: theme.textTheme.headlineMedium?.copyWith(color: const Color(0xFFF9D854)),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _loadingPrices
+                  ? 'Fetching live prices…'
+                  : '${s.assetCount} asset(s) · Pull down to refresh prices.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 16),
+            if (isFiat)
+              _kpiGrid(context, <_Kpi>[
+                _Kpi('Unrealized P/L', _fmtSignedUsd(s.unrealizedPnl), '${_fmtSignedPct(s.unrealizedPct)} vs basis', unCls),
+                _Kpi('Cost Basis', _fmtUsd(s.totalCostBasis), '${s.assetCount} positions', null),
+                _Kpi('Realized P/L', _fmtSignedUsd(s.realizedPnl), 'Closed sells', rlCls),
+                _Kpi('Net Fiat Out', _fmtUsd(s.netFiatOut), '${s.txnCount} ledger txns', null),
+              ])
+            else
+              _kpiGrid(context, <_Kpi>[
+                _Kpi('Active Bags', '${s.assetCount} assets', '${s.txnCount} ledger txns', null),
+                _Kpi('Fiat Converted', _fmtUsd(s.netFiatOut), 'Exited USD', null),
+                _Kpi('Stack Multiple', '${s.stackMultiple.toStringAsFixed(2)}×', 'Value / net fiat', stackCls),
+                _Kpi(
+                  'Largest Bag',
+                  s.topSymbol ?? '—',
+                  s.topSymbol != null ? '${s.topSharePct.toStringAsFixed(1)}% share' : 'None',
+                  null,
+                ),
+              ]),
+            const SizedBox(height: 10),
+            Text(
+              isFiat
+                  ? 'Uncle Sam Buu lens — cost basis transfers across swaps; P/L realizes only on USD sells.'
+                  : 'Cypherpunk lens — USD is the melting ice cube. Swaps rebalance the hard-asset stack.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.textTheme.bodySmall?.color?.withValues(alpha: 0.7),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _kpiGrid(BuildContext context, List<_Kpi> cells) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 420;
+        final children = cells
+            .map(
+              (k) => SizedBox(
+                width: wide ? (constraints.maxWidth - 12) / 2 : constraints.maxWidth,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(k.label, style: Theme.of(context).textTheme.labelSmall),
+                      const SizedBox(height: 2),
+                      Text(
+                        k.value,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(color: k.color),
+                      ),
+                      Text(k.sub, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: k.color)),
+                    ],
+                  ),
+                ),
+              ),
+            )
+            .toList();
+        return Wrap(spacing: 12, children: children);
+      },
     );
   }
 
@@ -334,22 +487,21 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
             autocorrect: false,
             enableSuggestions: false,
           ),
-              const SizedBox(height: 8),
-              _assetTypeSelector(context, sym, assetType),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.tonal(
-                  onPressed: () => _saveOverride(sym),
-                  child: const Text('Save id + refresh'),
-                ),
-              ),
+          const SizedBox(height: 8),
+          _assetTypeSelector(context, sym, assetType),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.tonal(
+              onPressed: () => _saveOverride(sym),
+              child: const Text('Save id + refresh'),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  /// TSALT-2 in-app asset-type editor UI: pick the pricing class for a holding.
   Widget _assetTypeSelector(BuildContext context, String sym, String selected) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -390,4 +542,12 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
       ),
     );
   }
+}
+
+class _Kpi {
+  const _Kpi(this.label, this.value, this.sub, this.color);
+  final String label;
+  final String value;
+  final String sub;
+  final Color? color;
 }
