@@ -180,6 +180,12 @@ class DatabaseService {
     );
   }
 
+  /// Full ledger in chronological order for analytics replay (web `core.py` parity).
+  Future<List<Map<String, Object?>>> getLedgerAsc() async {
+    await _ensureSchema();
+    return _db.query('transactions', orderBy: 'timestamp ASC, id ASC');
+  }
+
   /// Distinct non-fiat symbols seen in the ledger (for form dropdowns).
   Future<List<String>> getAssetSymbols() async {
     await _ensureSchema();
