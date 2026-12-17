@@ -5,7 +5,6 @@ import 'package:dio/dio.dart';
 /// Thrown when AI chat is misconfigured or the request fails.
 class AiServiceException implements Exception {
   const AiServiceException(this.message);
-
   final String message;
 
   @override
@@ -71,6 +70,21 @@ class AiChatService {
         if (message is Map && message['content'] != null) return '${message['content']}';
       }
       throw const AiServiceException('AI returned no assistant content');
+    } on DioException catch (e, stackTrace) {
+      // Extract detailed error info: status code + server's error message body
+      final statusCode = e.response?.statusCode ?? 0;
+      String errorMsg = '';
+      
+      if (e.response?.data != null && e.response!.data is Map) {
+        try {
+          final dataMap = e.response!.data as Map;
+          // Common patterns: {"error":{"message":"..."}}, {"detail":"..."}, {"message":"..."}
+          errorMsg = '${dataMap['error']?['message'] ?? dataMap['detail'] ?? dataMap['message'] ?? ''}';
+        } catch (_) {}
+      }
+      
+      final detailedMsg = 'HTTP $statusCode: ${errorMsg.isNotEmpty ? errorMsg : e.message}'.trim();
+      throw AiServiceException(detailedMsg);
     } on AiServiceException {
       rethrow;
     } catch (e) {

@@ -31,7 +31,7 @@ final FutureProvider<AiChatService> aiServiceProvider = FutureProvider<AiChatSer
   final settings = ref.watch(settingsServiceProvider);
   return AiChatService(
     baseUrl: await settings.getAiBaseUrl() ?? '',
-    apiKey: '',
+    apiKey: await settings.getAiAdvisorApiKey() ?? '',
     model: await settings.getAiModel() ?? '',
     disableThinking: await settings.getDisableThinking() ?? false,
   );
