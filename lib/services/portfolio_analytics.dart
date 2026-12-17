@@ -362,4 +362,34 @@ class PortfolioAnalytics {
     }
     return copy;
   }
+
+  /// Approximate USD P/L vs ~24h ago using per-asset 24h % moves (web `portfolio_day_pnl`).
+  static ({double dayUsd, double dayPct}) dayPnl({
+    required Map<String, Map<String, double>> holdings,
+    required Map<String, double> prices,
+    required Map<String, double> changes24h,
+  }) {
+    var totalNow = 0.0;
+    var totalThen = 0.0;
+    for (final e in holdings.entries) {
+      final sym = e.key;
+      final qty = e.value['qty'] ?? 0.0;
+      final p = prices[sym] ??
+          prices[sym.toLowerCase()] ??
+          prices[sym.toUpperCase()] ??
+          0.0;
+      totalNow += qty * p;
+      final ch = changes24h[sym] ??
+          changes24h[sym.toUpperCase()] ??
+          changes24h[sym.toLowerCase()];
+      if (p > 0 && ch != null && (1.0 + ch / 100.0) > 1e-6) {
+        totalThen += qty * p / (1.0 + ch / 100.0);
+      } else {
+        totalThen += qty * p;
+      }
+    }
+    final dayUsd = totalNow - totalThen;
+    final dayPct = totalThen > 1e-9 ? (dayUsd / totalThen) * 100.0 : 0.0;
+    return (dayUsd: dayUsd, dayPct: dayPct);
+  }
 }

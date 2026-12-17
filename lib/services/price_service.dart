@@ -19,6 +19,7 @@ class PriceQuote {
     required this.price,
     required this.source,
     required this.resolvedId,
+    this.change24hPct,
   });
 
   /// User-facing ticker, lowercase (e.g. `iag`).
@@ -27,11 +28,14 @@ class PriceQuote {
   /// USD price.
   final double price;
 
-  /// `coingecko` | `alphavantage` | `metals`
+  /// `coingecko` | `alphavantage` | `metals` | `manual`
   final String source;
 
   /// Provider-native id (CoinGecko coin id, stock symbol, or metal code).
   final String resolvedId;
+
+  /// Optional 24h percent change (CoinGecko `usd_24h_change`, AV change %).
+  final double? change24hPct;
 }
 
 /// Abstraction over any price source so screens never touch dio directly.
@@ -144,11 +148,14 @@ class AlphaVantageStockService implements PriceService {
           final quote = data['Global Quote'] as Map;
           final price = double.tryParse('${quote['05. price']}');
           if (price != null) {
+            final chRaw = '${quote['10. change percent'] ?? ''}'.replaceAll('%', '').trim();
+            final ch = double.tryParse(chRaw);
             result[key] = PriceQuote(
               symbol: key,
               price: price,
               source: 'alphavantage',
               resolvedId: symbol.trim().toUpperCase(),
+              change24hPct: ch,
             );
           }
         }
@@ -285,7 +292,11 @@ class CoinGeckoPriceService implements PriceService {
     try {
       final response = await _dio.get<dynamic>(
         '/simple/price',
-        queryParameters: <String, dynamic>{'ids': ids, 'vs_currencies': 'usd'},
+        queryParameters: <String, dynamic>{
+          'ids': ids,
+          'vs_currencies': 'usd',
+          'include_24hr_change': 'true',
+        },
         options: Options(
           headers: {
             if ((_apiKey ?? '').trim().isNotEmpty) 'x-cg-demo-api-key': _apiKey!.trim(),
@@ -302,6 +313,8 @@ class CoinGeckoPriceService implements PriceService {
         if (value is! Map || value['usd'] == null) return;
         final price = double.tryParse('${value['usd']}');
         if (price == null) return;
+        final chRaw = value['usd_24h_change'];
+        final ch = chRaw == null ? null : double.tryParse('$chRaw');
         final coinId = '$key'.toLowerCase();
         for (final t in idToTickers[coinId] ?? const <String>[]) {
           result[t] = PriceQuote(
@@ -309,6 +322,7 @@ class CoinGeckoPriceService implements PriceService {
             price: price,
             source: 'coingecko',
             resolvedId: coinId,
+            change24hPct: ch,
           );
         }
       });

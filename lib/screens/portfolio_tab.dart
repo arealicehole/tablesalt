@@ -243,6 +243,17 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
             _sort,
           );
 
+          final changes24h = <String, double>{};
+          for (final e in _quotes.entries) {
+            final ch = e.value.change24hPct;
+            if (ch != null) changes24h[e.key.toUpperCase()] = ch;
+          }
+          final day = PortfolioAnalytics.dayPnl(
+            holdings: holdings,
+            prices: prices,
+            changes24h: changes24h,
+          );
+
           final isFiat = _lens == 'fiat';
 
           return ListView(
@@ -250,7 +261,7 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
             children: <Widget>[
               _buildLensSeg(context),
               const SizedBox(height: 12),
-              _buildHero(context, summary, isFiat),
+              _buildHero(context, summary, isFiat, day.dayUsd, day.dayPct),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -375,11 +386,19 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
     );
   }
 
-  Widget _buildHero(BuildContext context, PortfolioSummary s, bool isFiat) {
+  Widget _buildHero(
+    BuildContext context,
+    PortfolioSummary s,
+    bool isFiat,
+    double dayUsd,
+    double dayPct,
+  ) {
     final theme = Theme.of(context);
     final unCls = s.unrealizedPnl >= 0 ? const Color(0xFF9BDE6E) : const Color(0xFFFF6B6B);
     final rlCls = s.realizedPnl >= 0 ? const Color(0xFF9BDE6E) : const Color(0xFFFF6B6B);
     final stackCls = s.stackMultiple >= 1 ? const Color(0xFF9BDE6E) : const Color(0xFFFF6B6B);
+    final dayCls = dayUsd >= 0 ? const Color(0xFF9BDE6E) : const Color(0xFFFF6B6B);
+    final hasDay = _quotes.values.any((q) => q.change24hPct != null);
 
     return Card(
       child: Padding(
@@ -398,9 +417,16 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
             ),
             const SizedBox(height: 4),
             Text(
-              _loadingPrices
-                  ? 'Fetching live prices…'
-                  : '${s.assetCount} asset(s) · Pull down to refresh prices.',
+              hasDay
+                  ? '≈ ${_fmtSignedUsd(dayUsd)} today (${_fmtSignedPct(dayPct)})'
+                  : (_loadingPrices
+                      ? 'Fetching live prices…'
+                      : 'Pull down to refresh — 24h Δ needs a live quote'),
+              style: theme.textTheme.bodyMedium?.copyWith(color: hasDay ? dayCls : null),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${s.assetCount} asset(s) · Pull down to refresh prices.',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 16),

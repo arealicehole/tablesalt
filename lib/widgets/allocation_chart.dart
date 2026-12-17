@@ -1,6 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
-/// One segment of the allocation bar.
+/// One segment of the allocation chart.
 class AllocationSlice {
   const AllocationSlice(this.symbol, this.value);
   final String symbol;
@@ -14,8 +16,7 @@ class AllocationSlice {
   int get hashCode => Object.hash(symbol, value);
 }
 
-/// Mobile-first portfolio allocation chart: a horizontal stacked bar with a
-/// legend underneath. Purely CustomPainter — no chart dependencies.
+/// Web-parity donut allocation chart with legend. Pure CustomPainter — no deps.
 class AllocationChart extends StatelessWidget {
   const AllocationChart({super.key, required this.slices});
 
@@ -24,7 +25,6 @@ class AllocationChart extends StatelessWidget {
 
   /// Stable per-symbol color so an asset keeps its identity across repaints.
   static Color colorFor(String symbol) {
-    // FNV-1a hash -> palette index. Deterministic and stable.
     int h = 0x811c9dc5;
     for (final u in symbol.codeUnits) {
       h ^= u;
@@ -49,21 +49,25 @@ class AllocationChart extends StatelessWidget {
     final total = slices.fold<double>(0, (s, x) => s + x.value);
     if (total <= 0 || slices.isEmpty) return const SizedBox.shrink();
 
-    // Sort biggest first for a stable, readable legend.
     final ordered = [...slices]..sort((a, b) => b.value.compareTo(a.value));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: SizedBox(
-            height: 26,
-            child: CustomPaint(
-              painter: _StackedBarPainter(
-                slices: ordered,
-                total: total,
-                palette: _palette,
+        SizedBox(
+          height: 168,
+          child: CustomPaint(
+            painter: _DonutPainter(slices: ordered, total: total),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    '${ordered.length}',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  Text('assets', style: Theme.of(context).textTheme.labelSmall),
+                ],
               ),
             ),
           ),
@@ -72,6 +76,7 @@ class AllocationChart extends StatelessWidget {
         Wrap(
           spacing: 12,
           runSpacing: 6,
+          alignment: WrapAlignment.center,
           children: <Widget>[
             for (final slice in ordered)
               Row(
@@ -81,9 +86,8 @@ class AllocationChart extends StatelessWidget {
                     width: 10,
                     height: 10,
                     decoration: BoxDecoration(
-                      // Stable color keyed by symbol — matches the bar.
                       color: AllocationChart.colorFor(slice.symbol),
-                      borderRadius: BorderRadius.circular(2),
+                      shape: BoxShape.circle,
                     ),
                   ),
                   const SizedBox(width: 5),
@@ -100,39 +104,43 @@ class AllocationChart extends StatelessWidget {
   }
 }
 
-class _StackedBarPainter extends CustomPainter {
-  const _StackedBarPainter({
-    required this.slices,
-    required this.total,
-    required this.palette,
-  });
+class _DonutPainter extends CustomPainter {
+  const _DonutPainter({required this.slices, required this.total});
 
   final List<AllocationSlice> slices;
   final double total;
-  final List<Color> palette;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Background track (shows through tiny gaps between segments).
-    final bg = Paint()..color = Colors.white12;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)),
-      bg,
-    );
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) / 2;
+    final stroke = radius * 0.34;
+    final rect = Rect.fromCircle(center: center, radius: radius - stroke / 2);
 
-    double x = 0;
-    for (var i = 0; i < slices.length; i++) {
-      final frac = slices[i].value / total;
-      final w = size.width * frac;
-      // Stable color keyed by symbol, not rank — an asset keeps its identity.
-      final paint = Paint()..color = AllocationChart.colorFor(slices[i].symbol);
-      // Tiny gap between segments for definition (skip on the last one so the bar fills fully).
-      canvas.drawRect(Rect.fromLTWH(x, 0, i == slices.length - 1 ? w : (w - 1.5).clamp(0.5, w), size.height), paint);
-      x += w;
+    // Track ring.
+    final track = Paint()
+      ..color = Colors.white12
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke;
+    canvas.drawArc(rect, 0, math.pi * 2, false, track);
+
+    var start = -math.pi / 2;
+    for (final slice in slices) {
+      final sweep = (slice.value / total) * math.pi * 2;
+      final paint = Paint()
+        ..color = AllocationChart.colorFor(slice.symbol)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.butt;
+      // Leave a tiny gap between slices for definition.
+      final gap = slices.length > 1 ? 0.03 : 0.0;
+      final usable = math.max(0.0, sweep - gap);
+      canvas.drawArc(rect, start + gap / 2, usable, false, paint);
+      start += sweep;
     }
   }
 
   @override
-  bool shouldRepaint(covariant _StackedBarPainter old) => old.slices != slices;
+  bool shouldRepaint(covariant _DonutPainter old) =>
+      old.slices != slices || old.total != total;
 }
-
