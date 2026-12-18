@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/services_provider.dart';
 import '../services/portfolio_analytics.dart';
 import '../services/price_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/allocation_chart.dart';
 import '../widgets/capital_flow_chart.dart';
+import '../widgets/ts_chrome.dart';
 import '../widgets/value_vs_cost_chart.dart';
 import 'add_transaction_screen.dart';
 
@@ -344,34 +346,41 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
   }
 
   Widget _buildLensSeg(BuildContext context) {
-    return SegmentedButton<String>(
-      segments: const <ButtonSegment<String>>[
-        ButtonSegment<String>(value: 'fiat', label: Text('Fiat'), icon: Icon(Icons.attach_money)),
-        ButtonSegment<String>(value: 'stack', label: Text('Cypher'), icon: Icon(Icons.currency_bitcoin)),
+    return TsSegTabs(
+      items: const <(String, String)>[
+        ('fiat', 'Fiat'),
+        ('stack', 'Cypher'),
       ],
-      selected: <String>{_lens},
-      onSelectionChanged: (s) => setState(() => _lens = s.first),
+      selected: _lens,
+      onChanged: (v) => setState(() => _lens = v),
     );
   }
 
   Widget _buildChartSeg(BuildContext context) {
-    return SegmentedButton<String>(
-      style: const ButtonStyle(visualDensity: VisualDensity.compact),
-      segments: const <ButtonSegment<String>>[
-        ButtonSegment<String>(value: 'allocation', label: Text('Alloc')),
-        ButtonSegment<String>(value: 'comparison', label: Text('Value')),
-        ButtonSegment<String>(value: 'timeline', label: Text('Flow')),
+    return TsSegTabs(
+      items: const <(String, String)>[
+        ('allocation', 'Alloc'),
+        ('comparison', 'Value'),
+        ('timeline', 'Flow'),
       ],
-      selected: <String>{_chartMode},
-      onSelectionChanged: (s) => setState(() => _chartMode = s.first),
+      selected: _chartMode,
+      onChanged: (v) => setState(() => _chartMode = v),
     );
   }
 
   Widget _buildSortChips(BuildContext context) {
     Widget chip(String label, HoldingsSort sort) {
+      final selected = _sort == sort;
       return ChoiceChip(
         label: Text(label),
-        selected: _sort == sort,
+        selected: selected,
+        selectedColor: kTsGoldSoft,
+        side: BorderSide(color: selected ? kTsGold.withValues(alpha: 0.55) : kTsBorder),
+        labelStyle: TextStyle(
+          color: selected ? kTsGold : kTsMuted,
+          fontWeight: FontWeight.w600,
+          fontSize: 12,
+        ),
         onSelected: (_) => setState(() => _sort = sort),
       );
     }
@@ -394,104 +403,80 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
     double dayPct,
   ) {
     final theme = Theme.of(context);
-    final unCls = s.unrealizedPnl >= 0 ? const Color(0xFF9BDE6E) : const Color(0xFFFF6B6B);
-    final rlCls = s.realizedPnl >= 0 ? const Color(0xFF9BDE6E) : const Color(0xFFFF6B6B);
-    final stackCls = s.stackMultiple >= 1 ? const Color(0xFF9BDE6E) : const Color(0xFFFF6B6B);
-    final dayCls = dayUsd >= 0 ? const Color(0xFF9BDE6E) : const Color(0xFFFF6B6B);
+    final unCls = s.unrealizedPnl >= 0 ? kTsGreen : kTsRed;
+    final rlCls = s.realizedPnl >= 0 ? kTsGreen : kTsRed;
+    final stackCls = s.stackMultiple >= 1 ? kTsGreen : kTsRed;
+    final dayCls = dayUsd >= 0 ? kTsGreen : kTsRed;
     final hasDay = _quotes.values.any((q) => q.change24hPct != null);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              isFiat ? 'Total Portfolio' : 'Real Asset Stack',
-              style: theme.textTheme.labelMedium,
+    return TsHeroCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            isFiat ? 'Total Portfolio' : 'Real Asset Stack',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: kTsMuted,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.1,
             ),
-            const SizedBox(height: 6),
-            Text(
-              _fmtUsd(s.portfolioValue),
-              style: theme.textTheme.headlineMedium?.copyWith(color: const Color(0xFFF9D854)),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _fmtUsd(s.portfolioValue),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 34,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.03,
+              height: 1.08,
             ),
-            const SizedBox(height: 4),
-            Text(
-              hasDay
-                  ? '≈ ${_fmtSignedUsd(dayUsd)} today (${_fmtSignedPct(dayPct)})'
-                  : (_loadingPrices
-                      ? 'Fetching live prices…'
-                      : 'Pull down to refresh — 24h Δ needs a live quote'),
-              style: theme.textTheme.bodyMedium?.copyWith(color: hasDay ? dayCls : null),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            hasDay
+                ? '≈ ${_fmtSignedUsd(dayUsd)} today (${_fmtSignedPct(dayPct)})'
+                : (_loadingPrices
+                    ? 'Fetching live prices…'
+                    : 'Pull down to refresh — 24h Δ needs a live quote'),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: hasDay ? dayCls : kTsMuted,
+              fontWeight: FontWeight.w600,
             ),
-            const SizedBox(height: 4),
-            Text(
-              '${s.assetCount} asset(s) · Pull down to refresh prices.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 16),
-            if (isFiat)
-              _kpiGrid(context, <_Kpi>[
-                _Kpi('Unrealized P/L', _fmtSignedUsd(s.unrealizedPnl), '${_fmtSignedPct(s.unrealizedPct)} vs basis', unCls),
-                _Kpi('Cost Basis', _fmtUsd(s.totalCostBasis), '${s.assetCount} positions', null),
-                _Kpi('Realized P/L', _fmtSignedUsd(s.realizedPnl), 'Closed sells', rlCls),
-                _Kpi('Net Fiat Out', _fmtUsd(s.netFiatOut), '${s.txnCount} ledger txns', null),
-              ])
-            else
-              _kpiGrid(context, <_Kpi>[
-                _Kpi('Active Bags', '${s.assetCount} assets', '${s.txnCount} ledger txns', null),
-                _Kpi('Fiat Converted', _fmtUsd(s.netFiatOut), 'Exited USD', null),
-                _Kpi('Stack Multiple', '${s.stackMultiple.toStringAsFixed(2)}×', 'Value / net fiat', stackCls),
-                _Kpi(
-                  'Largest Bag',
-                  s.topSymbol ?? '—',
-                  s.topSymbol != null ? '${s.topSharePct.toStringAsFixed(1)}% share' : 'None',
-                  null,
-                ),
-              ]),
-            const SizedBox(height: 10),
-            Text(
-              isFiat
-                  ? 'Uncle Sam Buu lens — cost basis transfers across swaps; P/L realizes only on USD sells.'
-                  : 'Cypherpunk lens — USD is the melting ice cube. Swaps rebalance the hard-asset stack.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.textTheme.bodySmall?.color?.withValues(alpha: 0.7),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${s.assetCount} asset(s) · Pull down to refresh prices.',
+            style: theme.textTheme.bodySmall?.copyWith(color: kTsDim),
+          ),
+          const SizedBox(height: 16),
+          if (isFiat)
+            TsKpiGrid(cells: <TsKpi>[
+              TsKpi('Unrealized P/L', _fmtSignedUsd(s.unrealizedPnl), '${_fmtSignedPct(s.unrealizedPct)} vs basis', unCls),
+              TsKpi('Cost Basis', _fmtUsd(s.totalCostBasis), '${s.assetCount} positions'),
+              TsKpi('Realized P/L', _fmtSignedUsd(s.realizedPnl), 'Closed sells', rlCls),
+              TsKpi('Net Fiat Out', _fmtUsd(s.netFiatOut), '${s.txnCount} ledger txns'),
+            ])
+          else
+            TsKpiGrid(cells: <TsKpi>[
+              TsKpi('Active Bags', '${s.assetCount} assets', '${s.txnCount} ledger txns'),
+              TsKpi('Fiat Converted', _fmtUsd(s.netFiatOut), 'Exited USD'),
+              TsKpi('Stack Multiple', '${s.stackMultiple.toStringAsFixed(2)}×', 'Value / net fiat', stackCls),
+              TsKpi(
+                'Largest Bag',
+                s.topSymbol ?? '—',
+                s.topSymbol != null ? '${s.topSharePct.toStringAsFixed(1)}% share' : 'None',
               ),
-            ),
-          ],
-        ),
+            ]),
+          const SizedBox(height: 10),
+          Text(
+            isFiat
+                ? 'Uncle Sam Buu lens — cost basis transfers across swaps; P/L realizes only on USD sells.'
+                : 'Cypherpunk lens — USD is the melting ice cube. Swaps rebalance the hard-asset stack.',
+            style: theme.textTheme.bodySmall?.copyWith(color: kTsDim),
+          ),
+        ],
       ),
-    );
-  }
-
-  Widget _kpiGrid(BuildContext context, List<_Kpi> cells) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 420;
-        final children = cells
-            .map(
-              (k) => SizedBox(
-                width: wide ? (constraints.maxWidth - 12) / 2 : constraints.maxWidth,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(k.label, style: Theme.of(context).textTheme.labelSmall),
-                      const SizedBox(height: 2),
-                      Text(
-                        k.value,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(color: k.color),
-                      ),
-                      Text(k.sub, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: k.color)),
-                    ],
-                  ),
-                ),
-              ),
-            )
-            .toList();
-        return Wrap(spacing: 12, children: children);
-      },
     );
   }
 
@@ -597,10 +582,3 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
   }
 }
 
-class _Kpi {
-  const _Kpi(this.label, this.value, this.sub, this.color);
-  final String label;
-  final String value;
-  final String sub;
-  final Color? color;
-}

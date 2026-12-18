@@ -1,9 +1,45 @@
 import 'package:flutter/material.dart';
 
-/// Salt-white accent used across the app.
-const Color kSaltWhite = Color(0xFFF2F5F7);
+/// Web token: --bg
+const Color kTsBg = Color(0xFF090C12);
 
-/// Material 3 dark theme with a salt-white seed accent.
+/// Web token: --surface
+const Color kTsSurface = Color(0xFF111620);
+
+/// Web token: --surface-2
+const Color kTsSurface2 = Color(0xFF171E2B);
+
+/// Web token: --text
+const Color kTsText = Color(0xFFF5F7FC);
+
+/// Web token: --text-muted
+const Color kTsMuted = Color(0xFFA4B1C6);
+
+/// Web token: --text-dim
+const Color kTsDim = Color(0xFF7C899F);
+
+/// Web token: --gold
+const Color kTsGold = Color(0xFFF2B83B);
+
+/// Web token: --gold-soft
+const Color kTsGoldSoft = Color(0x29F2B83B); // rgba(242,184,59,0.16)
+
+/// Web token: --green
+const Color kTsGreen = Color(0xFF34D9A5);
+
+/// Web token: --red
+const Color kTsRed = Color(0xFFF76876);
+
+/// Web token: --blue
+const Color kTsBlue = Color(0xFF6EA0FF);
+
+/// Web token: --border
+const Color kTsBorder = Color(0x14FFFFFF); // rgba(255,255,255,0.08)
+
+/// Alias for primary seed — matches web --text.
+const Color kSaltWhite = kTsText;
+
+/// Material 3 dark theme seeded from TableSalt web chrome tokens.
 final ThemeData appTheme = _build();
 
 ThemeData _build() {
@@ -11,32 +47,64 @@ ThemeData _build() {
   return base.copyWith(
     colorScheme: const ColorScheme.dark(
       primary: kSaltWhite,
-      onPrimary: Colors.black87,
-      secondary: kSaltWhite,
-      onSecondary: Colors.black87,
-      surface: Color(0xFF121417),
-      error: Color(0xFFCF6679),
+      onPrimary: Color(0xFF0B0D10),
+      secondary: kTsGold,
+      onSecondary: Color(0xFF0B0D10),
+      surface: kTsSurface,
+      onSurface: kTsText,
+      error: kTsRed,
+      onError: kTsText,
     ),
-    scaffoldBackgroundColor: const Color(0xFF0B0D10),
+    scaffoldBackgroundColor: kTsBg,
     appBarTheme: const AppBarTheme(
       centerTitle: true,
       elevation: 0,
       scrolledUnderElevation: 0.5,
-      backgroundColor: Color(0xFF0B0D10),
+      backgroundColor: kTsBg,
+      foregroundColor: kTsText,
+      titleTextStyle: TextStyle(
+        color: kTsText,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.02,
+      ),
     ),
     cardTheme: CardThemeData(
-      color: const Color(0xFF16191E),
+      color: kTsSurface,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: kTsBorder),
+      ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: const Color(0xFF121417),
-      indicatorColor: kSaltWhite.withValues(alpha: 0.16),
+      backgroundColor: kTsSurface,
+      indicatorColor: kTsGoldSoft,
       elevation: 0,
+      labelTextStyle: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return TextStyle(
+          fontSize: 12,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          color: selected ? kTsGold : kTsMuted,
+        );
+      }),
+      iconTheme: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return IconThemeData(color: selected ? kTsGold : kTsMuted, size: 24);
+      }),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: kTsSurface2,
+      selectedColor: kTsGoldSoft,
+      side: const BorderSide(color: kTsBorder),
+      labelStyle: const TextStyle(color: kTsMuted, fontSize: 12, fontWeight: FontWeight.w600),
+      secondaryLabelStyle: const TextStyle(color: kTsGold, fontSize: 12, fontWeight: FontWeight.w700),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0xFF16191E),
+      fillColor: kTsSurface2,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide.none,

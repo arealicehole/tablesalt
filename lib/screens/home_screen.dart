@@ -29,7 +29,12 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_titles[_index])),
+      appBar: AppBar(
+        title: Text(
+          _titles[_index],
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
       body: IndexedStack(
         index: _index,
         children: const <Widget>[
@@ -54,6 +59,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
+
 
 /// Salt-white accent re-exported for convenience.
 const Color kAccent = kSaltWhite;

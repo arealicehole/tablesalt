@@ -34,12 +34,12 @@ class AllocationChart extends StatelessWidget {
   }
 
   static const List<Color> _palette = <Color>[
-    Color(0xFFF9D854), // salt gold
-    Color(0xFF6EC1E4),
-    Color(0xFF9BDE6E),
-    Color(0xFFFF9F5A),
-    Color(0xFFC792EA),
-    Color(0xFFFF6B6B),
+    Color(0xFFF2B83B), // gold
+    Color(0xFF6EA0FF), // blue
+    Color(0xFF34D9A5), // green
+    Color(0xFFFF9F5A), // orange
+    Color(0xFFC792EA), // purple
+    Color(0xFFF76876), // red
     Color(0xFF4DD0B1),
     Color(0xFFF48FB1),
   ];
