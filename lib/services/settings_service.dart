@@ -18,6 +18,7 @@ class SettingsService {
   static const String aiModelKey = 'ai_model';
   static const String aiAdvisorApiKey = 'ai_api_key';
   static const String aiDisableThinkingKey = 'ai_disable_thinking';
+  static const String enableAdvisorKey = 'enable_advisor';
   static const String coingeckoIdOverridesKey = 'coingecko_id_overrides';
 
   // ------------------------------------------------------------- API keys
@@ -73,6 +74,16 @@ class SettingsService {
   }
 
   Future<void> setDisableThinking(bool value) => _write(aiDisableThinkingKey, value ? 'true' : '');
+
+  /// Portfolio-aware advisor context injection. Missing key → default ON.
+  Future<bool> getEnableAdvisor() async {
+    final raw = await _storage.read(key: enableAdvisorKey);
+    if (raw == null || raw.trim().isEmpty) return true;
+    return raw == 'true' || raw == '1';
+  }
+
+  Future<void> setEnableAdvisor(bool value) =>
+      _storage.write(key: enableAdvisorKey, value: value ? 'true' : 'false');
 
   /// Persists AI advisor endpoint + model (and optional API key).
   Future<void> setAiConfig({required String baseUrl, required String model, String? apiKey}) async {

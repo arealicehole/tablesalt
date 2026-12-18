@@ -27,6 +27,12 @@ class DatabaseService {
 
   DatabaseService._(this._db);
 
+  /// Underlying sqflite handle (goals CRUD + tests). Prefer typed methods when available.
+  Database get sqfliteDb => _db;
+
+  /// Ensures assets/prices/goals/transactions schema. Safe to call repeatedly.
+  Future<void> ensureSchema() => _ensureSchema();
+
   /// Test-only: wraps an already-open database (in-memory or custom path).
   @visibleForTesting
   static Future<DatabaseService> forTesting(Database db) async {
@@ -66,6 +72,18 @@ class DatabaseService {
       'symbol TEXT PRIMARY KEY, '
       'current_price_usd REAL DEFAULT 0, '
       'updated_at TEXT)',
+    );
+
+    // Advisor goals (Slice 1) — always ensure before early returns below.
+    await _db.execute(
+      'CREATE TABLE IF NOT EXISTS goals ('
+      'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+      'goal_text TEXT NOT NULL, '
+      "target_asset_symbol TEXT NOT NULL DEFAULT '', "
+      'target_value_usd REAL NOT NULL DEFAULT 0, '
+      'deadline_date TEXT, '
+      "risk_tolerance TEXT NOT NULL DEFAULT 'moderate', "
+      'archived INTEGER NOT NULL DEFAULT 0)',
     );
 
     final txnCols = await _db.rawQuery('PRAGMA table_info(transactions)');

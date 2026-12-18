@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import '../providers/services_provider.dart';
 import '../services/backup_service.dart';
 import '../theme/app_theme.dart';
+import 'goals_screen.dart';
 
 /// Settings tab: AI advisor config, backup export, and About one-liner.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -23,6 +24,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final TextEditingController _coinGeckoKeyController = TextEditingController();
   bool _savingAi = false;
   bool _disableThinking = false;
+  bool _enableAdvisor = true;
   bool _savingKeys = false;
   bool _exporting = false;
   bool _importing = false;
@@ -39,6 +41,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final model = await settings.getAiModel();
     final aiKey = await settings.getAiAdvisorApiKey();
     _disableThinking = await settings.getDisableThinking() ?? false;
+    _enableAdvisor = await settings.getEnableAdvisor();
     final avKey = await settings.getAlphaVantageApiKey();
     final cgKey = await settings.getCoinGeckoApiKey();
     if (!mounted) return;
@@ -190,6 +193,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const Divider(height: 32),
         Text('AI Advisor', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: kSaltWhite)),
+        SwitchListTile(
+          title: Text('Enable portfolio advisor', style: TextStyle(color: kSaltWhite)),
+          subtitle: Text(
+            'Inject holdings + goals into the AI system prompt (consultation only)',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          value: _enableAdvisor,
+          onChanged: (v) async {
+            setState(() => _enableAdvisor = v);
+            await ref.read(settingsServiceProvider).setEnableAdvisor(v);
+          },
+        ),
+        OutlinedButton.icon(
+          onPressed: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const GoalsScreen()),
+            );
+          },
+          icon: const Icon(Icons.flag_outlined),
+          label: const Text('Manage goals'),
+        ),
         const SizedBox(height: 12),
         TextField(
           controller: _baseUrlController,

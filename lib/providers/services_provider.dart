@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 
 import '../services/ai_service.dart';
 import '../services/database_service.dart';
+import '../services/goals_database_service.dart';
 import '../services/price_service.dart';
 import '../services/settings_service.dart';
 
@@ -12,6 +13,11 @@ import '../services/settings_service.dart';
 /// SQLite database service. Overridden in main() after DatabaseService.open().
 final Provider<DatabaseService> databaseServiceProvider = Provider<DatabaseService>((Ref ref) {
   throw StateError('databaseServiceProvider must be overridden in main() before use');
+});
+
+/// Goals CRUD on the shared sqflite DB.
+final Provider<GoalsDatabaseService> goalsDatabaseServiceProvider = Provider<GoalsDatabaseService>((Ref ref) {
+  return GoalsDatabaseService(ref.watch(databaseServiceProvider));
 });
 
 /// Secure storage wrapper for API keys and AI configuration.

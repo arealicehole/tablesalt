@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 
 import '../providers/services_provider.dart';
+import '../services/advisor_context_builder.dart';
 import '../services/ai_service.dart';
+import 'goals_screen.dart';
 
 /// A single chat message in the advisor conversation.
 class _ChatMessage {
@@ -33,11 +35,46 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
 
+  /// Cached system prompt from AdvisorContextBuilder (60s TTL).
+  String? _cachedSystemPrompt;
+  DateTime? _cacheAt;
+
+  static const Duration _cacheTtl = Duration(seconds: 60);
+
   @override
   void dispose() {
     _input.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  Future<String?> _systemPromptIfEnabled() async {
+    final settings = ref.read(settingsServiceProvider);
+    final enabled = await settings.getEnableAdvisor();
+    if (!enabled) return null;
+
+    final now = DateTime.now();
+    if (_cachedSystemPrompt != null &&
+        _cacheAt != null &&
+        now.difference(_cacheAt!) < _cacheTtl) {
+      return _cachedSystemPrompt;
+    }
+
+    final db = ref.read(databaseServiceProvider);
+    final goals = ref.read(goalsDatabaseServiceProvider);
+    Map<String, double> prices = const <String, double>{};
+    try {
+      prices = await db.getManualPrices();
+    } catch (_) {
+      prices = const <String, double>{};
+    }
+
+    final builder = AdvisorContextBuilder(db: db, goals: goals, prices: prices);
+    final ctx = await builder.build();
+    final prompt = builder.toSystemPrompt(ctx);
+    _cachedSystemPrompt = prompt;
+    _cacheAt = now;
+    return prompt;
   }
 
   Future<void> _send() async {
@@ -59,7 +96,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         for (final m in history.sublist(0, history.length - 1))
           {'role': m.role, 'content': m.text},
       ];
-      final answer = await service.ask(question, priorTurns);
+      final systemPrompt = await _systemPromptIfEnabled();
+      final answer = await service.ask(question, priorTurns, systemPrompt: systemPrompt);
       history.add(_ChatMessage(role: 'assistant', text: answer));
     } on AiServiceException catch (e) {
       history.add(_ChatMessage(role: 'assistant', text: e.message));
@@ -82,6 +120,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     });
   }
 
+  void _openGoals() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const GoalsScreen()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final messages = ref.watch(_chatHistoryProvider);
@@ -91,7 +135,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       children: <Widget>[
         Expanded(
           child: messages.isEmpty
-              ? const _EmptyState()
+              ? _EmptyState(onManageGoals: _openGoals)
               : ListView.builder(
                   controller: _scroll,
                   padding: const EdgeInsets.all(12),
@@ -140,7 +184,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState();
+  const _EmptyState({required this.onManageGoals});
+
+  final VoidCallback onManageGoals;
 
   @override
   Widget build(BuildContext context) {
@@ -153,11 +199,17 @@ class _EmptyState extends StatelessWidget {
             Icon(Icons.forum_outlined, size: 48, color: Theme.of(context).colorScheme.outline),
             const SizedBox(height: 12),
             Text(
-              'Ask the advisor about your holdings,\ncost basis, or market trends.',
+              'Ask the advisor about your holdings,\ncost basis, goals, or market trends.\nPortfolio context is injected when advisor mode is on.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.outline,
                   ),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: onManageGoals,
+              icon: const Icon(Icons.flag_outlined),
+              label: const Text('Manage goals'),
             ),
           ],
         ),

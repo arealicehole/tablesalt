@@ -30,7 +30,15 @@ class AiChatService {
 
   /// Sends [question] with prior conversation turns ([history] as
   /// {role: user|assistant, content: ...}) and returns assistant text.
-  Future<String> ask(String question, List<Map<String, String>> history) async {
+  ///
+  /// When [systemPrompt] is non-null/non-empty it is prepended as a system
+  /// message. Free-tier Nous models (`:free` in the model id) get body
+  /// `tags: ['user=tablesalt']`.
+  Future<String> ask(
+    String question,
+    List<Map<String, String>> history, {
+    String? systemPrompt,
+  }) async {
     if (baseUrl.trim().isEmpty || model.trim().isEmpty) {
       throw const AiServiceException(
         'AI advisor is not configured. Open Settings → AI Advisor and set the base URL and model.',
@@ -49,7 +57,14 @@ class AiChatService {
       ),
     );
 
-    final messages = <Map<String, String>>[...history, {'role': 'user', 'content': question}];
+    final messages = <Map<String, String>>[
+      if (systemPrompt != null && systemPrompt.trim().isNotEmpty)
+        {'role': 'system', 'content': systemPrompt},
+      ...history,
+      {'role': 'user', 'content': question},
+    ];
+
+    final freeTier = model.contains(':free');
 
     try {
       final response = await dio.post<dynamic>(
@@ -58,6 +73,7 @@ class AiChatService {
           'model': model.trim(),
           'messages': messages,
           if (disableThinking) 'chat_template_kwargs': <String, dynamic>{'enable_thinking': false},
+          if (freeTier) 'tags': <String>['user=tablesalt'],
         },
       );
       final body = response.data;
