@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/services_provider.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ts_chrome.dart';
 
 /// Native clone of the web app's trade form (static/app.js).
 ///
@@ -9,6 +11,9 @@ import '../providers/services_provider.dart';
 /// Deposit/Airdrop/Receive — each with its own field layout. This screen
 /// mirrors those semantics exactly against the shared USD-swap ledger schema:
 ///   transactions(timestamp, txn_type, from_asset, from_amount, to_asset, to_amount, fee_usd, notes)
+///
+/// When [embedded] is true (Trade tab body), AppBar is omitted and save does
+/// not pop a route. AI Parse stays TSALT-5 (not shown).
 class AddTransactionScreen extends ConsumerStatefulWidget {
   /// Preselects a mode when opened from an asset-specific action.
   final String? initialMode;
@@ -16,7 +21,15 @@ class AddTransactionScreen extends ConsumerStatefulWidget {
   /// Prefills from/to asset from an asset sheet quick-trade action.
   final String? initialSymbol;
 
-  const AddTransactionScreen({super.key, this.initialMode, this.initialSymbol});
+  /// When true, render as a tab body (no Scaffold AppBar; no Navigator.pop).
+  final bool embedded;
+
+  const AddTransactionScreen({
+    super.key,
+    this.initialMode,
+    this.initialSymbol,
+    this.embedded = false,
+  });
 
   @override
   ConsumerState<AddTransactionScreen> createState() => _AddTransactionScreenState();
@@ -25,9 +38,6 @@ class AddTransactionScreen extends ConsumerStatefulWidget {
 class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   late String _mode = widget.initialMode ?? 'Buy';
 
-  // Each field has its own controller; Autocomplete binds to them directly so
-  // typed text lands in the model (v1.4.1 fix: previously only onSelected
-  // copied selection, silently dropping typed symbols).
   final TextEditingController _fromAssetController = TextEditingController(text: 'USD');
   final TextEditingController _toAssetController = TextEditingController();
   final TextEditingController _fromAmountController = TextEditingController();
@@ -40,12 +50,12 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   bool _saving = false;
   String? _validationError;
 
-  static const List<String> _modes = <String>[
-    'Buy',
-    'Sell',
-    'Swap',
-    'Spend',
-    'Deposit / Airdrop / Receive',
+  static const List<(String, String)> _modeItems = <(String, String)>[
+    ('Buy', 'Buy'),
+    ('Swap', 'Swap'),
+    ('Sell', 'Sell'),
+    ('Spend', 'Spend'),
+    ('Deposit / Airdrop / Receive', 'Deposit'),
   ];
 
   @override
@@ -53,7 +63,6 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     super.initState();
     _loadSymbols();
     if (_mode == 'Sell' || _mode == 'Spend') {
-      // Sell/Spend pull FROM a held asset; USD is not meaningful here.
       _fromAssetController.clear();
     }
     final sym = widget.initialSymbol?.trim().toUpperCase();
@@ -80,8 +89,6 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     }
   }
 
-  /// v1.4.1 fix: validate like the web app — reject empty symbols and
-  /// non-positive amounts inline, don't default garbage to 0.
   String? _validate() {
     final fromAsset = _fromAssetController.text.trim().toUpperCase();
     final toAsset = _toAssetController.text.trim().toUpperCase();
@@ -119,9 +126,6 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     return null;
   }
 
-  /// Mirrors app.js: Buy sends USD and receives an asset; Sell sends an asset
-  /// and receives USD proceeds; Swap moves between assets; Spend consumes an
-  /// asset with no fiat received; Deposit adds quantity at zero cost basis.
   Future<void> _save() async {
     final error = _validate();
     if (error != null) {
@@ -149,34 +153,37 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
             timestamp: DateTime.now().toIso8601String(),
             txnType: 'Buy',
             fromAsset: 'USD',
-            fromAmount: parseAmt(_fromAmountController.text) ?? 0.0,
+            fromAmount: parseAmt(_fromAmountController.text) ?? 0,
             toAsset: toAsset,
-            toAmount: parseAmt(_toAmountController.text) ?? 0.0,
+            toAmount: parseAmt(_toAmountController.text) ?? 0,
             feeUsd: fee,
             notes: notes,
           );
+          break;
         case 'Sell':
           await db.insertTransaction(
             timestamp: DateTime.now().toIso8601String(),
             txnType: 'Sell',
             fromAsset: fromAsset,
-            fromAmount: parseAmt(_fromAmountController.text) ?? 0.0,
+            fromAmount: parseAmt(_fromAmountController.text) ?? 0,
             toAsset: 'USD',
-            toAmount: parseAmt(_toAmountController.text) ?? 0.0,
+            toAmount: parseAmt(_toAmountController.text) ?? 0,
             feeUsd: fee,
             notes: notes,
           );
+          break;
         case 'Swap':
           await db.insertTransaction(
             timestamp: DateTime.now().toIso8601String(),
             txnType: 'Swap',
             fromAsset: fromAsset,
-            fromAmount: parseAmt(_fromAmountController.text) ?? 0.0,
+            fromAmount: parseAmt(_fromAmountController.text) ?? 0,
             toAsset: toAsset,
-            toAmount: parseAmt(_toAmountController.text) ?? 0.0,
+            toAmount: parseAmt(_toAmountController.text) ?? 0,
             feeUsd: fee,
             notes: notes,
           );
+          break;
         case 'Spend':
           await db.insertTransaction(
             timestamp: DateTime.now().toIso8601String(),
@@ -188,27 +195,51 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
             feeUsd: fee,
             notes: notes,
           );
+          break;
         case 'Deposit / Airdrop / Receive':
+          final symbol = toAsset.isNotEmpty ? toAsset : fromAsset;
+          final qty = parseAmt(_fromAmountController.text) ??
+              parseAmt(_toAmountController.text) ??
+              0;
           await db.insertTransaction(
             timestamp: DateTime.now().toIso8601String(),
             txnType: 'Deposit / Airdrop / Receive',
             fromAsset: null,
-            fromAmount: 0.0,
-            toAsset: toAsset.isNotEmpty ? toAsset : fromAsset,
-            toAmount: parseAmt(_fromAmountController.text) ?? 0.0,
+            fromAmount: 0,
+            toAsset: symbol,
+            toAmount: qty,
             feeUsd: fee,
             notes: notes,
           );
+          break;
       }
 
-      // Tell the portfolio tab to reload its derived holdings.
       ref.read(assetListReloadProvider.notifier).state++;
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('$_mode recorded')),
       );
-      Navigator.of(context).pop();
+      if (widget.embedded) {
+        _fromAmountController.clear();
+        _toAmountController.clear();
+        _feeController.text = '0';
+        _notesController.clear();
+        if (_mode == 'Buy') {
+          _fromAssetController.text = 'USD';
+          _toAssetController.clear();
+        } else if (_mode == 'Sell' || _mode == 'Spend') {
+          _fromAssetController.clear();
+        } else if (_mode == 'Swap') {
+          _fromAssetController.clear();
+          _toAssetController.clear();
+        } else {
+          _toAssetController.clear();
+        }
+        await _loadSymbols();
+      } else {
+        Navigator.of(context).pop();
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -230,7 +261,6 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     super.dispose();
   }
 
-  /// Asset picker bound to [controller] so typed text lands in the model.
   Widget _assetDropdown({required String label, required TextEditingController controller}) {
     return Autocomplete<String>(
       textEditingController: controller,
@@ -243,6 +273,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       fieldViewBuilder: (context, ctrl, focusNode, onSubmitted) {
         return TextFormField(
           controller: ctrl,
+          focusNode: focusNode,
           decoration: InputDecoration(labelText: label),
           textCapitalization: TextCapitalization.characters,
         );
@@ -250,116 +281,138 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     );
   }
 
+  Widget _formBody() {
+    final isDeposit = _mode == 'Deposit / Airdrop / Receive';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        TsTradeModeRow(
+          modes: _modeItems,
+          selected: _mode,
+          onChanged: (m) => setState(() => _mode = m),
+        ),
+        const SizedBox(height: 16),
+        if (_loadingSymbols)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+        if (_validationError != null) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              _validationError!,
+              style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (_mode == 'Buy') ...[
+          TextFormField(
+            controller: _fromAssetController,
+            decoration: const InputDecoration(labelText: 'From asset (USD)', enabled: false),
+          ),
+          const SizedBox(height: 12),
+        ] else
+          _assetDropdown(
+            label: _mode == 'Sell' || _mode == 'Spend' ? 'Asset sent' : 'Send asset',
+            controller: _fromAssetController,
+          ),
+        if (_mode != 'Buy') ...[
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _fromAmountController,
+            decoration: InputDecoration(labelText: isDeposit ? 'Quantity received' : 'Amount sent'),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          ),
+        ] else ...[
+          TextFormField(
+            controller: _fromAmountController,
+            decoration: const InputDecoration(labelText: 'USD spent'),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          ),
+        ],
+        if (_mode == 'Sell') ...[
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _toAmountController,
+            decoration: const InputDecoration(labelText: 'USD proceeds'),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          ),
+        ] else if (_mode != 'Spend') ...[
+          const SizedBox(height: 12),
+          _assetDropdown(label: 'Receive asset', controller: _toAssetController),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _toAmountController,
+            decoration: InputDecoration(
+              labelText: isDeposit ? 'Quantity (same as above)' : 'Quantity received',
+              enabled: !isDeposit,
+            ),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          ),
+        ],
+        if (_mode != 'Spend') ...[
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _feeController,
+            decoration: const InputDecoration(labelText: 'Fee (USD)'),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          ),
+        ],
+        const SizedBox(height: 12),
+        TextFormField(
+          controller: _notesController,
+          decoration: const InputDecoration(labelText: 'Notes'),
+          maxLines: 2,
+        ),
+        const SizedBox(height: 24),
+        TsPrimaryBtn(
+          label: 'Record $_mode',
+          onTap: _saving ? null : _save,
+          enabled: !_saving,
+          busy: _saving,
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'AI Parse — coming in TSALT-5',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, color: kTsDim),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDeposit = _mode == 'Deposit / Airdrop / Receive';
+    if (widget.embedded) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+        children: <Widget>[
+          TsCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                const TsCardHeader(title: 'Record Transaction'),
+                _formBody(),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('Record Transaction')),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              // Mode selector — same five modes as the web app.
-              Wrap(
-                spacing: 8,
-                children: _modes.map((m) {
-                  final selected = m == _mode;
-                  return ChoiceChip(
-                    label: Text(m),
-                    selected: selected,
-                    onSelected: (_) => setState(() => _mode = m),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 20),
-
-              if (_validationError != null) ...[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(_validationError!, style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer)),
-                ),
-                const SizedBox(height: 12),
-              ],
-
-              // FROM field (asset sent) — hidden for Buy where it's always USD.
-              if (_mode == 'Buy') ...[
-                TextFormField(
-                  controller: _fromAssetController,
-                  decoration: const InputDecoration(labelText: 'From asset (USD)', enabled: false),
-                ),
-                const SizedBox(height: 12),
-              ] else
-                _assetDropdown(label: _mode == 'Sell' || _mode == 'Spend' ? 'Asset sent' : 'Send asset', controller: _fromAssetController),
-
-              if (_mode != 'Buy') ...[
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _fromAmountController,
-                  decoration: InputDecoration(labelText: isDeposit ? 'Quantity received' : 'Amount sent'),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                ),
-              ] else ...[
-                TextFormField(
-                  controller: _fromAmountController,
-                  decoration: const InputDecoration(labelText: 'USD spent'),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                ),
-              ],
-
-              // TO field (asset received) — hidden for Sell/Spend.
-              if (_mode == 'Sell') ...[
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _toAmountController,
-                  decoration: const InputDecoration(labelText: 'USD proceeds'),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                ),
-              ] else if (_mode != 'Spend') ...[
-                const SizedBox(height: 12),
-                _assetDropdown(label: 'Receive asset', controller: _toAssetController),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _toAmountController,
-                  decoration: InputDecoration(
-                    labelText: isDeposit ? 'Quantity (same as above)' : 'Quantity received',
-                    enabled: !isDeposit,
-                  ),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                ),
-              ],
-
-              // Fee + notes.
-              if (_mode != 'Spend') ...[
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _feeController,
-                  decoration: const InputDecoration(labelText: 'Fee (USD)'),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                ),
-              ],
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _notesController,
-                decoration: const InputDecoration(labelText: 'Notes'),
-                maxLines: 2,
-              ),
-
-              const SizedBox(height: 24),
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                child: _saving
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Text('Record $_mode'),
-              ),
-            ],
-          ),
+          child: _formBody(),
         ),
       ),
     );

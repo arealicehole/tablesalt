@@ -164,18 +164,18 @@ class _AssetSheetBodyState extends State<_AssetSheetBody> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Container(
-              width: 40,
+              width: 38,
               height: 4,
               decoration: BoxDecoration(
-                color: kTsMuted.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(99),
+                color: const Color(0x2EFFFFFF), // rgba(255,255,255,0.18)
+                borderRadius: BorderRadius.circular(999),
               ),
             ),
             Flexible(
               child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + media.viewInsets.bottom),
+                padding: EdgeInsets.fromLTRB(18, 14, 18, 22 + media.viewInsets.bottom),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[

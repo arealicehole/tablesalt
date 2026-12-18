@@ -56,6 +56,17 @@ ThemeData _build() {
       onError: kTsText,
     ),
     scaffoldBackgroundColor: kTsBg,
+    textTheme: base.textTheme.apply(
+      bodyColor: kTsText,
+      displayColor: kTsText,
+      fontSizeFactor: 1.0,
+    ).copyWith(
+      bodyMedium: const TextStyle(fontSize: 15, height: 1.4, color: kTsText),
+      bodySmall: const TextStyle(fontSize: 12, color: kTsMuted),
+      titleMedium: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kTsText),
+      titleSmall: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: kTsText),
+      labelMedium: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: kTsMuted),
+    ),
     appBarTheme: const AppBarTheme(
       centerTitle: true,
       elevation: 0,
@@ -64,7 +75,7 @@ ThemeData _build() {
       foregroundColor: kTsText,
       titleTextStyle: TextStyle(
         color: kTsText,
-        fontSize: 18,
+        fontSize: 15,
         fontWeight: FontWeight.w700,
         letterSpacing: -0.02,
       ),
@@ -72,6 +83,7 @@ ThemeData _build() {
     cardTheme: CardThemeData(
       color: kTsSurface,
       elevation: 0,
+      margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: const BorderSide(color: kTsBorder),
@@ -81,33 +93,43 @@ ThemeData _build() {
       backgroundColor: kTsSurface,
       indicatorColor: kTsGoldSoft,
       elevation: 0,
+      height: 62,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         return TextStyle(
-          fontSize: 12,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          color: selected ? kTsGold : kTsMuted,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: selected ? kTsGold : kTsDim,
         );
       }),
       iconTheme: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
-        return IconThemeData(color: selected ? kTsGold : kTsMuted, size: 24);
+        return IconThemeData(color: selected ? kTsGold : kTsDim, size: 20);
       }),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: kTsSurface2,
+      backgroundColor: kTsBg,
       selectedColor: kTsGoldSoft,
       side: const BorderSide(color: kTsBorder),
       labelStyle: const TextStyle(color: kTsMuted, fontSize: 12, fontWeight: FontWeight.w600),
       secondaryLabelStyle: const TextStyle(color: kTsGold, fontSize: 12, fontWeight: FontWeight.w700),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: kTsSurface2,
+      fillColor: kTsBg,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide.none,
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: Color(0x24FFFFFF)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: Color(0x24FFFFFF)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: kTsGold),
       ),
     ),
   );

@@ -12,9 +12,27 @@ import '../widgets/ts_chrome.dart';
 import '../widgets/value_vs_cost_chart.dart';
 import 'add_transaction_screen.dart';
 
-/// Portfolio tab: Fiat/Cypher lens, KPI hero, chart modes, holdings sort.
+/// Portfolio / Overview tab — hero + analytics + holdings (web chrome).
+///
+/// Lens + refresh live in the HUD; this tab receives [lens] / [refreshNonce]
+/// from [HomeScreen] and reports live-dot status via [onLiveStatus].
 class PortfolioTab extends ConsumerStatefulWidget {
-  const PortfolioTab({super.key});
+  const PortfolioTab({
+    super.key,
+    required this.lens,
+    required this.onLensChanged,
+    required this.refreshNonce,
+    required this.onLiveStatus,
+  });
+
+  final String lens; // 'fiat' | 'stack'
+  final ValueChanged<String> onLensChanged;
+  final int refreshNonce;
+  final void Function({
+    required bool live,
+    required bool loading,
+    required bool stale,
+  }) onLiveStatus;
 
   @override
   ConsumerState<PortfolioTab> createState() => _PortfolioTabState();
@@ -23,10 +41,10 @@ class PortfolioTab extends ConsumerStatefulWidget {
 class _PortfolioTabState extends ConsumerState<PortfolioTab> {
   Map<String, PriceQuote> _quotes = <String, PriceQuote>{};
   bool _loadingPrices = false;
+  int _seenRefresh = 0;
   final Map<String, TextEditingController> _overrideControllers =
       <String, TextEditingController>{};
 
-  String _lens = 'fiat'; // 'fiat' | 'stack'
   String _chartMode = 'allocation'; // allocation | comparison | timeline
   HoldingsSort _sort = HoldingsSort.value;
 
@@ -39,11 +57,33 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
   }
 
   @override
+  void didUpdateWidget(covariant PortfolioTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshNonce != _seenRefresh) {
+      _seenRefresh = widget.refreshNonce;
+      if (widget.refreshNonce > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _refreshPrices();
+        });
+      }
+    }
+  }
+
+  @override
   void dispose() {
     for (final c in _overrideControllers.values) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  void _reportLive() {
+    final hasLive = _quotes.values.any((q) => q.source != 'manual');
+    widget.onLiveStatus(
+      live: hasLive && !_loadingPrices,
+      loading: _loadingPrices,
+      stale: !hasLive,
+    );
   }
 
   Map<String, double> _pricesMap() {
@@ -58,6 +98,7 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
   Future<void> _refreshPrices() async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _loadingPrices = true);
+    _reportLive();
     try {
       final db = ref.read(databaseServiceProvider);
       final settings = ref.read(settingsServiceProvider);
@@ -82,8 +123,6 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
         } else if (t == 'metal') {
           metals.add(s);
         } else {
-          // crypto / unknown / fiat-skipped — never send crypto to Alpha Vantage
-          // (IAG airline stock != Iagon crypto).
           cryptos.add(s);
         }
       }
@@ -111,7 +150,6 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
         } catch (_) {}
       }
 
-      // Web resolve_market_prices: live wins; fill gaps from SQLite prices table.
       final manual = await db.getManualPrices();
       for (final s in symbols) {
         final key = s.toLowerCase();
@@ -127,7 +165,6 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
         }
       }
 
-      // Persist live quotes so Prices tab / next cold start see them.
       final toStore = <String, double>{};
       for (final e in quotes.entries) {
         if (e.value.source != 'manual') {
@@ -151,7 +188,10 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
       if (!mounted) return;
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
-      if (mounted) setState(() => _loadingPrices = false);
+      if (mounted) {
+        setState(() => _loadingPrices = false);
+        _reportLive();
+      }
     }
   }
 
@@ -202,6 +242,7 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
     final db = ref.watch(databaseServiceProvider);
     ref.watch(assetListReloadProvider);
     final prices = _pricesMap();
+    final isFiat = widget.lens == 'fiat';
 
     return RefreshIndicator(
       onRefresh: _refreshPrices,
@@ -257,142 +298,106 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
             changes24h: changes24h,
           );
 
-          final isFiat = _lens == 'fiat';
-
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
             children: <Widget>[
-              _buildLensSeg(context),
-              const SizedBox(height: 12),
               _buildHero(context, summary, isFiat, day.dayUsd, day.dayPct),
               const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: <Widget>[
-                  _quickTradeButton(context, 'Buy', 'Buy', Icons.add_circle_outline, Colors.greenAccent),
-                  _quickTradeButton(context, 'Sell', 'Sell', Icons.remove_circle_outline, Colors.redAccent),
-                  _quickTradeButton(context, 'Swap', 'Swap', Icons.swap_horiz, Colors.amberAccent),
-                  _quickTradeButton(context, 'Deposit', 'Deposit / Airdrop / Receive',
-                      Icons.card_giftcard_outlined, Colors.blueGrey),
-                ],
+              TsCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    const TsCardHeader(title: 'Analytics'),
+                    TsSegTabs(
+                      items: const <(String, String)>[
+                        ('allocation', 'Allocation'),
+                        ('comparison', 'Value vs Cost'),
+                        ('timeline', 'Capital Flow'),
+                      ],
+                      selected: _chartMode,
+                      onChanged: (v) => setState(() => _chartMode = v),
+                    ),
+                    const SizedBox(height: 10),
+                    if (symbols.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: Text(
+                          'No holdings yet. Record a trade to see analytics.',
+                          style: TextStyle(color: kTsMuted, fontSize: 13.5),
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    else if (_chartMode == 'allocation')
+                      AllocationChart(
+                        slices: holdingRows
+                            .map((r) => AllocationSlice(
+                                  r.symbol,
+                                  r.value > 0
+                                      ? r.value
+                                      : (r.costBasis > 0 ? r.costBasis : 0.01),
+                                ))
+                            .toList(),
+                      )
+                    else if (_chartMode == 'comparison')
+                      ValueVsCostChart(rows: holdingRows)
+                    else
+                      CapitalFlowChart(points: timeline),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
-              if (symbols.isNotEmpty) ...[
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        _buildChartSeg(context),
-                        const SizedBox(height: 10),
-                        if (_chartMode == 'allocation')
-                          AllocationChart(
-                            slices: holdingRows
-                                .map((r) => AllocationSlice(
-                                      r.symbol,
-                                      r.value > 0
-                                          ? r.value
-                                          : (r.costBasis > 0 ? r.costBasis : 0.01),
-                                    ))
-                                .toList(),
-                          )
-                        else if (_chartMode == 'comparison')
-                          ValueVsCostChart(rows: holdingRows)
-                        else
-                          CapitalFlowChart(points: timeline),
-                      ],
+              TsCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    TsCardHeader(
+                      title: 'Holdings',
+                      count: holdingRows.length,
+                      trailing: TsSortGroup(
+                        items: const <(String, String)>[
+                          ('value', 'Value'),
+                          ('pnl', 'P/L'),
+                          ('name', 'A–Z'),
+                        ],
+                        selected: switch (_sort) {
+                          HoldingsSort.value => 'value',
+                          HoldingsSort.pnl => 'pnl',
+                          HoldingsSort.name => 'name',
+                        },
+                        onChanged: (v) => setState(() {
+                          _sort = switch (v) {
+                            'pnl' => HoldingsSort.pnl,
+                            'name' => HoldingsSort.name,
+                            _ => HoldingsSort.value,
+                          };
+                        }),
+                      ),
                     ),
-                  ),
+                    if (symbols.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: Text(
+                          'No holdings yet. Record your first buy to start.',
+                          style: TextStyle(color: kTsMuted, fontSize: 13.5),
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    else
+                      ...holdingRows.map(
+                        (row) => _holdingRow(
+                          context,
+                          row,
+                          summary.portfolioValue,
+                          types[row.symbol.toUpperCase()] ?? 'crypto',
+                        ),
+                      ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-              ],
-              Row(
-                children: <Widget>[
-                  Expanded(child: Text('Holdings', style: Theme.of(context).textTheme.titleMedium)),
-                  FilledButton.tonalIcon(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const AddTransactionScreen()),
-                    ),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Record transaction'),
-                  ),
-                ],
               ),
-              const SizedBox(height: 8),
-              _buildSortChips(context),
-              const SizedBox(height: 8),
-              if (symbols.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 32),
-                  child: Text(
-                    'No holdings yet. Record your first buy to start.',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                )
-              else
-                ...holdingRows.map(
-                  (row) => _holdingRow(
-                    context,
-                    row,
-                    summary.portfolioValue,
-                    types[row.symbol.toUpperCase()] ?? 'crypto',
-                  ),
-                ),
             ],
           );
         },
       ),
-    );
-  }
-
-  Widget _buildLensSeg(BuildContext context) {
-    return TsSegTabs(
-      items: const <(String, String)>[
-        ('fiat', 'Fiat'),
-        ('stack', 'Cypher'),
-      ],
-      selected: _lens,
-      onChanged: (v) => setState(() => _lens = v),
-    );
-  }
-
-  Widget _buildChartSeg(BuildContext context) {
-    return TsSegTabs(
-      items: const <(String, String)>[
-        ('allocation', 'Alloc'),
-        ('comparison', 'Value'),
-        ('timeline', 'Flow'),
-      ],
-      selected: _chartMode,
-      onChanged: (v) => setState(() => _chartMode = v),
-    );
-  }
-
-  Widget _buildSortChips(BuildContext context) {
-    Widget chip(String label, HoldingsSort sort) {
-      final selected = _sort == sort;
-      return ChoiceChip(
-        label: Text(label),
-        selected: selected,
-        selectedColor: kTsGoldSoft,
-        side: BorderSide(color: selected ? kTsGold.withValues(alpha: 0.55) : kTsBorder),
-        labelStyle: TextStyle(
-          color: selected ? kTsGold : kTsMuted,
-          fontWeight: FontWeight.w600,
-          fontSize: 12,
-        ),
-        onSelected: (_) => setState(() => _sort = sort),
-      );
-    }
-
-    return Wrap(
-      spacing: 8,
-      children: <Widget>[
-        chip('Value', HoldingsSort.value),
-        chip('P/L', HoldingsSort.pnl),
-        chip('A–Z', HoldingsSort.name),
-      ],
     );
   }
 
@@ -403,54 +408,48 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
     double dayUsd,
     double dayPct,
   ) {
-    final theme = Theme.of(context);
     final unCls = s.unrealizedPnl >= 0 ? kTsGreen : kTsRed;
     final rlCls = s.realizedPnl >= 0 ? kTsGreen : kTsRed;
     final stackCls = s.stackMultiple >= 1 ? kTsGreen : kTsRed;
     final dayCls = dayUsd >= 0 ? kTsGreen : kTsRed;
     final hasDay = _quotes.values.any((q) => q.change24hPct != null);
 
-    return TsHeroCard(
+    return TsCard(
+      hero: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
-            isFiat ? 'Total Portfolio' : 'Real Asset Stack',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: kTsMuted,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.1,
-            ),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TsEyebrow(isFiat ? 'Total Portfolio' : 'Real Asset Stack'),
+              ),
+              Text(
+                _loadingPrices
+                    ? 'Refreshing…'
+                    : (hasDay ? 'Live' : (_quotes.isEmpty ? 'Pull to refresh' : 'Partial')),
+                style: const TextStyle(fontSize: 11, color: kTsMuted),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
-          Text(
-            _fmtUsd(s.portfolioValue),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 34,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.03,
-              height: 1.08,
-            ),
-          ),
-          const SizedBox(height: 4),
+          TsHeroValue(_fmtUsd(s.portfolioValue)),
+          const SizedBox(height: 3),
           Text(
             hasDay
                 ? '≈ ${_fmtSignedUsd(dayUsd)} today (${_fmtSignedPct(dayPct)})'
                 : (_loadingPrices
                     ? 'Fetching live prices…'
-                    : 'Pull down to refresh — 24h Δ needs a live quote'),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: hasDay ? dayCls : kTsMuted,
+                    : 'Refresh — 24h Δ needs a live quote'),
+            style: TextStyle(
+              fontSize: 13,
               fontWeight: FontWeight.w600,
+              color: hasDay ? dayCls : kTsMuted,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            '${s.assetCount} asset(s) · Pull down to refresh prices.',
-            style: theme.textTheme.bodySmall?.copyWith(color: kTsDim),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          Container(height: 1, color: kTsBorder),
+          const SizedBox(height: 14),
           if (isFiat)
             TsKpiGrid(cells: <TsKpi>[
               TsKpi('Unrealized P/L', _fmtSignedUsd(s.unrealizedPnl), '${_fmtSignedPct(s.unrealizedPct)} vs basis', unCls),
@@ -474,7 +473,7 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
             isFiat
                 ? 'Uncle Sam Buu lens — cost basis transfers across swaps; P/L realizes only on USD sells.'
                 : 'Cypherpunk lens — USD is the melting ice cube. Swaps rebalance the hard-asset stack.',
-            style: theme.textTheme.bodySmall?.copyWith(color: kTsDim),
+            style: const TextStyle(fontSize: 12, color: kTsMuted, height: 1.45),
           ),
         ],
       ),
@@ -511,139 +510,120 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
     final resolvedHint = q?.resolvedId ?? resolveCoinId(sym);
     final ctrl = _controllerFor(sym, resolvedHint);
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: () {
-          showAssetSheet(
-            context: context,
-            symbol: sym,
-            row: row,
-            portfolioValue: portfolioValue,
-            quote: q,
-            assetType: assetType,
-            cgIdController: ctrl,
-            onQuickTrade: (mode) async {
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => AddTransactionScreen(
-                    initialMode: mode,
-                    initialSymbol: sym,
-                  ),
-                ),
-              );
-            },
-            onSavePricing: () => _saveOverride(sym),
-            onAssetType: (type) => _saveAssetType(sym, type),
-            loadRecentTxs: () async {
-              final txs = await ref.read(databaseServiceProvider).getTransactions(symbol: sym);
-              return txs.take(10).toList();
-            },
-            onRefreshQuote: q != null && q.source != 'manual' ? _refreshPrices : null,
-          );
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: <Widget>[
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.22),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: color.withValues(alpha: 0.55)),
-                ),
-                child: Text(
-                  sym.isNotEmpty ? sym[0].toUpperCase() : '?',
-                  style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 14),
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        showAssetSheet(
+          context: context,
+          symbol: sym,
+          row: row,
+          portfolioValue: portfolioValue,
+          quote: q,
+          assetType: assetType,
+          cgIdController: ctrl,
+          onQuickTrade: (mode) async {
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => AddTransactionScreen(
+                  initialMode: mode,
+                  initialSymbol: sym,
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      sym,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: kTsText,
-                          ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${_fmtQty(row.qty)} · avg ${_fmtPrice(row.avgCost)}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: kTsMuted),
-                    ),
-                  ],
-                ),
+            );
+          },
+          onSavePricing: () => _saveOverride(sym),
+          onAssetType: (type) => _saveAssetType(sym, type),
+          loadRecentTxs: () async {
+            final txs = await ref.read(databaseServiceProvider).getTransactions(symbol: sym);
+            return txs.take(10).toList();
+          },
+          onRefreshQuote: q != null && q.source != 'manual' ? _refreshPrices : null,
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: kTsBorder)),
+        ),
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: color.withValues(alpha: 0.55)),
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
+              child: Text(
+                sym.isNotEmpty ? sym[0].toUpperCase() : '?',
+                style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 12),
+              ),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    _fmtUsd(row.value),
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: kTsText,
-                        ),
-                  ),
-                  Text(
-                    '${_fmtSignedUsd(row.unrealizedPnl)} (${_fmtSignedPct(unrealizedPct)})',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: pnlColor,
-                          fontWeight: FontWeight.w600,
-                        ),
-                  ),
-                  Text.rich(
-                    TextSpan(
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: kTsMuted),
-                      children: <InlineSpan>[
-                        TextSpan(text: _fmtPrice(row.price)),
-                        if (ch != null) ...[
-                          const TextSpan(text: ' · '),
-                          TextSpan(
-                            text: _fmtSignedPct(ch),
-                            style: TextStyle(
-                              color: ch >= 0 ? kTsGreen : kTsRed,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ],
+                    sym,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: kTsText,
                     ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${_fmtQty(row.qty)} · avg ${_fmtPrice(row.avgCost)}',
+                    style: const TextStyle(fontSize: 12, color: kTsMuted),
                   ),
                 ],
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _quickTradeButton(
-      BuildContext context, String label, String mode, IconData icon, Color color) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => AddTransactionScreen(initialMode: mode)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, color: color),
-            const SizedBox(height: 4),
-            Text(label, style: Theme.of(context).textTheme.labelSmall),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                Text(
+                  _fmtUsd(row.value),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: kTsText,
+                  ),
+                ),
+                Text(
+                  '${_fmtSignedUsd(row.unrealizedPnl)} (${_fmtSignedPct(unrealizedPct)})',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: pnlColor,
+                  ),
+                ),
+                Text.rich(
+                  TextSpan(
+                    style: const TextStyle(fontSize: 11, color: kTsDim),
+                    children: <InlineSpan>[
+                      TextSpan(text: _fmtPrice(row.price)),
+                      if (ch != null) ...[
+                        const TextSpan(text: ' · '),
+                        TextSpan(
+                          text: _fmtSignedPct(ch),
+                          style: TextStyle(
+                            color: ch >= 0 ? kTsGreen : kTsRed,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
     );
   }
 }
-
