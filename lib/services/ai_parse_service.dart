@@ -12,6 +12,14 @@ class AiParseException implements Exception {
   String toString() => 'AiParseException: $message';
 }
 
+/// One attached screenshot for multimodal parse.
+class AiParseImage {
+  const AiParseImage({required this.bytes, required this.mime, this.name = ''});
+  final List<int> bytes;
+  final String mime;
+  final String name;
+}
+
 /// Ports `ai_parser.py` semantics: normalize + JSON extract + multimodal parse.
 class AiParseService {
   AiParseService();
@@ -185,8 +193,10 @@ class AiParseService {
   }
 
   static String _systemPrompt() {
-    return 'You turn a free-text description (or a screenshot of a trade confirmation, exchange receipt, or notes) '
-        'into structured transactions for a cost-basis tracker.\n'
+    return 'You turn a free-text description and/or MULTIPLE screenshots of trade confirmations, '
+        'exchange receipts, or notes into structured transactions for a cost-basis tracker.\n'
+        'When MULTIPLE screenshots are provided, extract transactions from EVERY image — '
+        'do not stop after the first. Combine all trades into one transactions array.\n'
         'txn_types allowed: Buy, Sell, Swap, Spend.\n'
         "- Buy: you spent USD to receive an asset -> from_asset='USD', from_amount=USD spent, to_asset=received token, to_amount=received qty\n"
         "- Sell: you sold an asset for USD -> from_asset=sold token, from_amount=qty sold, to_asset='USD', to_amount=USD received\n"
@@ -196,11 +206,62 @@ class AiParseService {
         'date format YYYY-MM-DD if determinable, else omit. Notes: short string. No markdown, no prose. Do not invent amounts or assets not in the text.';
   }
 
+  /// Build OpenAI-style multimodal user content (text + zero or more images).
+  /// Exposed for unit tests — call sites should prefer [parseTransactions].
+  static List<Map<String, dynamic>> buildUserContent({
+    required String text,
+    List<AiParseImage> images = const [],
+  }) {
+    final userContent = <Map<String, dynamic>>[];
+    final n = images.length;
+    for (var i = 0; i < n; i++) {
+      final img = images[i];
+      if (img.bytes.isEmpty) continue;
+      final mime = img.mime.trim().isEmpty ? 'image/png' : img.mime.trim();
+      final b64 = base64Encode(img.bytes);
+      userContent.add({
+        'type': 'image_url',
+        'image_url': {'url': 'data:$mime;base64,$b64'},
+      });
+      final label = img.name.trim().isEmpty ? 'image' : img.name.trim();
+      userContent.add({
+        'type': 'text',
+        'text': 'Screenshot ${i + 1}/$n ($label): extract every trade/order visible here.',
+      });
+    }
+    final trimmed = text.trim();
+    if (trimmed.isNotEmpty) {
+      userContent.add({
+        'type': 'text',
+        'text': 'Parse this text into transactions:\n\n$trimmed',
+      });
+    }
+    if (n > 0) {
+      userContent.add({
+        'type': 'text',
+        'text': n == 1
+            ? 'Combine every trade from the screenshot (and text if any) into one transactions array.'
+            : 'Combine EVERY trade from ALL $n screenshots (and text if any) into one transactions array. '
+                'Do not skip any image.',
+      });
+    } else if (trimmed.isEmpty) {
+      userContent.add({
+        'type': 'text',
+        'text': 'Parse this into transactions:\n\n',
+      });
+    }
+    return userContent;
+  }
+
   /// Call the vision/text model and return normalized transactions.
+  ///
+  /// Prefer [images]. Deprecated [imageBytes]/[imageMime] remain for compat:
+  /// if [images] is empty and [imageBytes] is set, wraps into one [AiParseImage].
   Future<List<Map<String, dynamic>>> parseTransactions({
     required String text,
-    List<int>? imageBytes,
-    String? imageMime,
+    List<AiParseImage> images = const [],
+    @Deprecated('Use images') List<int>? imageBytes,
+    @Deprecated('Use images') String? imageMime,
     required String baseUrl,
     required String apiKey,
     String? model,
@@ -223,24 +284,12 @@ class AiParseService {
       );
     }
 
-    final userContent = <Map<String, dynamic>>[
-      {
-        'type': 'text',
-        'text': 'Parse this into transactions:\n\n$text',
-      },
-    ];
-    if (imageBytes != null && imageBytes.isNotEmpty) {
+    var resolved = images;
+    if (resolved.isEmpty && imageBytes != null && imageBytes.isNotEmpty) {
       final mime = (imageMime == null || imageMime.trim().isEmpty) ? 'image/png' : imageMime.trim();
-      final b64 = base64Encode(imageBytes);
-      userContent.insert(0, {
-        'type': 'image_url',
-        'image_url': {'url': 'data:$mime;base64,$b64'},
-      });
-      userContent.add({
-        'type': 'text',
-        'text': 'Also parse this screenshot into the same transactions.',
-      });
+      resolved = [AiParseImage(bytes: imageBytes, mime: mime)];
     }
+    final userContent = buildUserContent(text: text, images: resolved);
 
     final dio = Dio(
       BaseOptions(
@@ -261,7 +310,7 @@ class AiParseService {
         data: <String, dynamic>{
           'model': useModel,
           'temperature': 0.2,
-          'max_tokens': 4096,
+          'max_tokens': 8192,
           'messages': <Map<String, dynamic>>[
             {'role': 'system', 'content': _systemPrompt()},
             {'role': 'user', 'content': userContent},

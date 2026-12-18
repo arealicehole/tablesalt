@@ -57,9 +57,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   bool _parsing = false;
   bool _recordingParsed = false;
   List<Map<String, dynamic>>? _aiParsed;
-  List<int>? _aiImageBytes;
-  String? _aiImageName;
-  String? _aiImageMime;
+  List<AiParseImage> _aiImages = <AiParseImage>[];
 
   static const List<(String, String)> _modeItems = <(String, String)>[
     ('AI Parse', 'AI Parse'),
@@ -262,51 +260,66 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     }
   }
 
+  static const int _maxAiImages = 8;
+  static const int _maxAiImageBytes = 8 * 1024 * 1024;
+
+  String _mimeFromName(String name) {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    return 'image/png';
+  }
+
   Future<void> _attachScreenshot() async {
     final picked = await FilePicker.pickFiles(
       type: FileType.image,
-      dialogTitle: 'Attach trade screenshot',
+      allowMultiple: true,
+      dialogTitle: 'Attach trade screenshots',
     );
     if (picked.isEmpty) return;
-    final file = picked.first;
-    late final List<int> bytes;
-    try {
-      bytes = await file.readAsBytes();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not read image bytes: $e')),
+
+    final messenger = ScaffoldMessenger.of(context);
+    final next = List<AiParseImage>.from(_aiImages);
+    var skippedOversize = 0;
+    for (final file in picked) {
+      if (next.length >= _maxAiImages) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Max $_maxAiImages screenshots — extra files ignored')),
+        );
+        break;
+      }
+      late final List<int> bytes;
+      try {
+        bytes = await file.readAsBytes();
+      } catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text('Could not read ${file.name}: $e')));
+        continue;
+      }
+      if (bytes.isEmpty) {
+        messenger.showSnackBar(SnackBar(content: Text('Could not read ${file.name}')));
+        continue;
+      }
+      if (bytes.length > _maxAiImageBytes) {
+        skippedOversize++;
+        continue;
+      }
+      next.add(AiParseImage(bytes: bytes, mime: _mimeFromName(file.name), name: file.name));
+    }
+    if (skippedOversize > 0) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Skipped $skippedOversize file(s) over 8MB')),
       );
-      return;
     }
-    if (bytes.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not read image bytes')),
-      );
-      return;
-    }
-    final name = file.name.toLowerCase();
-    String mime = 'image/png';
-    if (name.endsWith('.jpg') || name.endsWith('.jpeg')) {
-      mime = 'image/jpeg';
-    } else if (name.endsWith('.webp')) {
-      mime = 'image/webp';
-    } else if (name.endsWith('.gif')) {
-      mime = 'image/gif';
-    }
-    setState(() {
-      _aiImageBytes = bytes;
-      _aiImageName = file.name;
-      _aiImageMime = mime;
-    });
+    if (!mounted) return;
+    setState(() => _aiImages = next);
   }
 
   Future<void> _parseWithAi() async {
     final text = _aiTextController.text.trim();
-    if (text.isEmpty && (_aiImageBytes == null || _aiImageBytes!.isEmpty)) {
+    if (text.isEmpty && _aiImages.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Describe a trade or attach a screenshot first')),
+        const SnackBar(content: Text('Describe a trade or attach screenshots first')),
       );
       return;
     }
@@ -330,8 +343,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
 
       final parsed = await AiParseService().parseTransactions(
         text: text,
-        imageBytes: _aiImageBytes,
-        imageMime: _aiImageMime,
+        images: _aiImages,
         baseUrl: baseUrl,
         apiKey: apiKey,
         model: parseModel,
@@ -390,9 +402,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       messenger.showSnackBar(SnackBar(content: Text('Recorded $recorded transaction(s)')));
       setState(() {
         _aiParsed = null;
-        _aiImageBytes = null;
-        _aiImageName = null;
-        _aiImageMime = null;
+        _aiImages = <AiParseImage>[];
         _aiTextController.clear();
       });
     } catch (e) {
@@ -464,32 +474,61 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
         Row(
           children: <Widget>[
             TsGhostBtn(
-              label: 'Attach Screenshot',
+              label: 'Attach Screenshots',
               onTap: _parsing ? null : _attachScreenshot,
               enabled: !_parsing,
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                _aiImageName ?? 'No file selected',
+                _aiImages.isEmpty
+                    ? 'No files selected'
+                    : '${_aiImages.length} screenshot${_aiImages.length == 1 ? '' : 's'}',
                 style: const TextStyle(fontSize: 12, color: kTsMuted),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (_aiImageBytes != null)
-              IconButton(
-                tooltip: 'Clear screenshot',
-                onPressed: _parsing
-                    ? null
-                    : () => setState(() {
-                          _aiImageBytes = null;
-                          _aiImageName = null;
-                          _aiImageMime = null;
-                        }),
-                icon: const Icon(Icons.close, size: 18, color: kTsDim),
+            if (_aiImages.isNotEmpty)
+              TextButton(
+                onPressed: _parsing ? null : () => setState(() => _aiImages = <AiParseImage>[]),
+                child: const Text('Clear all', style: TextStyle(fontSize: 12, color: kTsDim)),
               ),
           ],
         ),
+        if (_aiImages.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          ...List<Widget>.generate(_aiImages.length, (i) {
+            final img = _aiImages[i];
+            final label = img.name.trim().isEmpty ? 'Screenshot ${i + 1}' : img.name;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: <Widget>[
+                  const Icon(Icons.image_outlined, size: 16, color: kTsMuted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: const TextStyle(fontSize: 12, color: kTsMuted),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Remove',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _parsing
+                        ? null
+                        : () => setState(() {
+                              final next = List<AiParseImage>.from(_aiImages)..removeAt(i);
+                              _aiImages = next;
+                            }),
+                    icon: const Icon(Icons.close, size: 16, color: kTsDim),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
         const SizedBox(height: 16),
         TsPrimaryBtn(
           label: 'Parse with AI',

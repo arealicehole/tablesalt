@@ -37,4 +37,36 @@ void main() {
       expect((parsed as Map)['transactions'], hasLength(1));
     });
   });
+
+  group('buildUserContent', () {
+    test('emits one image_url part per screenshot plus combine instruction', () {
+      final content = AiParseService.buildUserContent(
+        text: '',
+        images: const [
+          AiParseImage(bytes: [1, 2, 3], mime: 'image/png', name: 'a.png'),
+          AiParseImage(bytes: [4, 5], mime: 'image/jpeg', name: 'b.jpg'),
+          AiParseImage(bytes: [6], mime: 'image/webp', name: 'c.webp'),
+        ],
+      );
+      final imageParts = content.where((p) => p['type'] == 'image_url').toList();
+      expect(imageParts, hasLength(3));
+      expect(
+        content.any(
+          (p) =>
+              p['type'] == 'text' &&
+              '${p['text']}'.contains('Screenshot 1/3 (a.png)'),
+        ),
+        isTrue,
+      );
+      expect(
+        content.any(
+          (p) =>
+              p['type'] == 'text' &&
+              '${p['text']}'.contains('ALL 3 screenshots') &&
+              '${p['text']}'.contains('Do not skip any image'),
+        ),
+        isTrue,
+      );
+    });
+  });
 }
