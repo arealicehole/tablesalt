@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../providers/services_provider.dart';
+import '../services/advisor_alert_background.dart';
 import '../services/backup_service.dart';
 import '../theme/app_theme.dart';
 import 'goals_screen.dart';
@@ -242,13 +243,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         SwitchListTile(
           title: Text('Enable advisor alerts', style: TextStyle(color: kSaltWhite)),
           subtitle: Text(
-            'Local notifications on price moves, goal milestones, and drift (while app is open)',
+            'Local notifications on price moves, goal milestones, and drift. '
+            'Background checks run about every 15–30 min when enabled (OS may defer).',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           value: _enableAdvisorAlerts,
           onChanged: (v) async {
             setState(() => _enableAdvisorAlerts = v);
             await ref.read(settingsServiceProvider).setEnableAdvisorAlerts(v);
+            await syncAdvisorAlertBackgroundSchedule(enabled: v);
           },
         ),
         TextField(
