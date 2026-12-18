@@ -239,8 +239,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         TextField(
           controller: _parseModelController,
           decoration: const InputDecoration(
-            labelText: 'Parse / Vision model',
-            hintText: 'inclusionai/ling-3.0-flash-vl',
+            labelText: 'Parse / Vision model (required for AI Parse)',
+            hintText: 'e.g. upstage/solar-mini-4-5 or openai/gpt-4o-mini',
+            helperText:
+                'No default. Text OK: solar-mini-4-5. Screenshots: gpt-4o-mini / llama-4-scout. Dead: ling-3.0-flash-vl',
           ),
         ),
         const SizedBox(height: 12),

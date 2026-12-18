@@ -320,8 +320,13 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
       final settings = ref.read(settingsServiceProvider);
       final baseUrl = (await settings.getAiBaseUrl())?.trim() ?? '';
       final apiKey = (await settings.getAiAdvisorApiKey())?.trim() ?? '';
-      var parseModel = (await settings.getAiParseModel())?.trim() ?? '';
-      if (parseModel.isEmpty) parseModel = AiParseService.defaultModel;
+      final parseModel = (await settings.getAiParseModel())?.trim() ?? '';
+      if (parseModel.isEmpty) {
+        throw const AiParseException(
+          'Parse / Vision model is not set. Open Settings → set Parse / Vision model '
+          '(text: upstage/solar-mini-4-5; screenshots: openai/gpt-4o-mini).',
+        );
+      }
 
       final parsed = await AiParseService().parseTransactions(
         text: text,

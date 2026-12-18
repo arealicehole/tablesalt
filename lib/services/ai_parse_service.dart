@@ -16,7 +16,10 @@ class AiParseException implements Exception {
 class AiParseService {
   AiParseService();
 
-  static const String defaultModel = 'inclusionai/ling-3.0-flash-vl';
+  /// No baked-in default — Frank sets Parse/Vision model in Settings.
+  /// Verified on Nous (2026-12-18): text `upstage/solar-mini-4-5`;
+  /// vision `openai/gpt-4o-mini`, `meta-llama/llama-4-scout`.
+  /// Dead: `inclusionai/ling-3.0-flash-vl` (404).
 
   static const Set<String> _validTypes = <String>{'buy', 'sell', 'swap', 'spend'};
   static const Map<String, String> _validTypesOut = <String, String>{
@@ -212,7 +215,13 @@ class AiParseService {
     if (key.isEmpty) {
       throw const AiParseException('AI API key is not configured (Settings → AI Advisor).');
     }
-    final useModel = (model == null || model.trim().isEmpty) ? defaultModel : model.trim();
+    final useModel = (model == null || model.trim().isEmpty) ? '' : model.trim();
+    if (useModel.isEmpty) {
+      throw const AiParseException(
+        'Parse / Vision model is not set. Open Settings → AI Advisor and set Parse / Vision model '
+        '(text: upstage/solar-mini-4-5; screenshots: openai/gpt-4o-mini or meta-llama/llama-4-scout).',
+      );
+    }
 
     final userContent = <Map<String, dynamic>>[
       {

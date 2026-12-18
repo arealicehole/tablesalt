@@ -18,8 +18,10 @@ import urllib.request
 from datetime import datetime, date
 
 API_BASE = os.environ.get("NOUS_BASE_URL", "https://inference-api.nousresearch.com/v1").rstrip("/")
-# Matches the vision model provisioned in the su-v2 profile (config.yaml auxiliary.vision)
-MODEL = os.environ.get("TEXT_PARSER_MODEL", "inclusionai/ling-3.0-flash-vl")
+# Default TEXT_PARSER_MODEL left unset in APK; web may still override via env.
+# Dead on Nous (404): inclusionai/ling-3.0-flash-vl
+# Verified 2026-12-18: text upstage/solar-mini-4-5; vision openai/gpt-4o-mini, meta-llama/llama-4-scout
+MODEL = os.environ.get("TEXT_PARSER_MODEL", "upstage/solar-mini-4-5")
 
 VALID_TYPES = {"buy", "sell", "swap", "spend"}
 VALID_TYPES_OUT = {"buy": "Buy", "sell": "Sell", "swap": "Swap", "spend": "Spend"}
