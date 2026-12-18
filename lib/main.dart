@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'providers/services_provider.dart';
 import 'screens/home_screen.dart';
 import 'services/database_service.dart';
+import 'services/local_notification_service.dart';
 import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await LocalNotificationService.instance.init();
   // Open the database before the widget tree exists, then inject it so every
   // consumer gets the same open DatabaseService instance.
   final db = await DatabaseService.open();

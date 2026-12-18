@@ -26,6 +26,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _savingAi = false;
   bool _disableThinking = false;
   bool _enableAdvisor = true;
+  bool _enableAdvisorAlerts = true;
+  double _priceMovePct = 5;
+  double _driftPct = 10;
+  final TextEditingController _priceMovePctController = TextEditingController(text: '5');
+  final TextEditingController _driftPctController = TextEditingController(text: '10');
   bool _savingKeys = false;
   bool _exporting = false;
   bool _importing = false;
@@ -44,6 +49,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final aiKey = await settings.getAiAdvisorApiKey();
     _disableThinking = await settings.getDisableThinking() ?? false;
     _enableAdvisor = await settings.getEnableAdvisor();
+    _enableAdvisorAlerts = await settings.getEnableAdvisorAlerts();
+    _priceMovePct = await settings.getPriceMovePct();
+    _driftPct = await settings.getDriftPct();
     final avKey = await settings.getAlphaVantageApiKey();
     final cgKey = await settings.getCoinGeckoApiKey();
     if (!mounted) return;
@@ -56,6 +64,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (aiKey != null && aiKey.isNotEmpty) _aiKeyController.text = aiKey;
       if (avKey != null && avKey.isNotEmpty) _alphaVantageKeyController.text = avKey;
       if (cgKey != null && cgKey.isNotEmpty) _coinGeckoKeyController.text = cgKey;
+      _priceMovePctController.text = _priceMovePct.toStringAsFixed(
+        _priceMovePct == _priceMovePct.roundToDouble() ? 0 : 1,
+      );
+      _driftPctController.text = _driftPct.toStringAsFixed(
+        _driftPct == _driftPct.roundToDouble() ? 0 : 1,
+      );
     });
   }
 
@@ -67,7 +81,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _aiKeyController.dispose();
     _alphaVantageKeyController.dispose();
     _coinGeckoKeyController.dispose();
+    _priceMovePctController.dispose();
+    _driftPctController.dispose();
     super.dispose();
+  }
+
+  Future<void> _persistAlertThresholds() async {
+    final settings = ref.read(settingsServiceProvider);
+    final price = double.tryParse(_priceMovePctController.text.trim()) ?? 5.0;
+    final drift = double.tryParse(_driftPctController.text.trim()) ?? 10.0;
+    _priceMovePct = price;
+    _driftPct = drift;
+    await settings.setPriceMovePct(price);
+    await settings.setDriftPct(drift);
   }
 
   Future<void> _saveAiConfig() async {
@@ -82,6 +108,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       );
       await settings.setAiParseModel(_parseModelController.text.trim());
       await settings.setDisableThinking(_disableThinking);
+      await _persistAlertThresholds();
       // Rebuild aiServiceProvider with the new values.
       ref.read(aiConfigEpochProvider.notifier).state++;
       if (!mounted) return;
@@ -212,6 +239,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             await ref.read(settingsServiceProvider).setEnableAdvisor(v);
           },
         ),
+        SwitchListTile(
+          title: Text('Enable advisor alerts', style: TextStyle(color: kSaltWhite)),
+          subtitle: Text(
+            'Local notifications on price moves, goal milestones, and drift (while app is open)',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          value: _enableAdvisorAlerts,
+          onChanged: (v) async {
+            setState(() => _enableAdvisorAlerts = v);
+            await ref.read(settingsServiceProvider).setEnableAdvisorAlerts(v);
+          },
+        ),
+        TextField(
+          controller: _priceMovePctController,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            labelText: 'Price move alert %',
+            hintText: '5',
+            helperText: 'Alert when a mark moves this many % vs last refresh',
+          ),
+          onEditingComplete: _persistAlertThresholds,
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _driftPctController,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            labelText: 'Position drift alert %',
+            hintText: '10',
+            helperText: 'Alert when a holding USD value drifts this many % vs last refresh',
+          ),
+          onEditingComplete: _persistAlertThresholds,
+        ),
+        const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: () {
             Navigator.of(context).push(

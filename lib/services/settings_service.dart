@@ -20,6 +20,10 @@ class SettingsService {
   static const String aiAdvisorApiKey = 'ai_api_key';
   static const String aiDisableThinkingKey = 'ai_disable_thinking';
   static const String enableAdvisorKey = 'enable_advisor';
+  static const String enableAdvisorAlertsKey = 'enable_advisor_alerts';
+  static const String priceMovePctKey = 'price_move_pct';
+  static const String driftPctKey = 'drift_pct';
+  static const String firedAlertKeysKey = 'fired_advisor_alert_keys';
   static const String coingeckoIdOverridesKey = 'coingecko_id_overrides';
 
   // ------------------------------------------------------------- API keys
@@ -89,6 +93,55 @@ class SettingsService {
 
   Future<void> setEnableAdvisor(bool value) =>
       _storage.write(key: enableAdvisorKey, value: value ? 'true' : 'false');
+
+  /// Foreground local advisor alerts. Missing key → default ON.
+  Future<bool> getEnableAdvisorAlerts() async {
+    final raw = await _storage.read(key: enableAdvisorAlertsKey);
+    if (raw == null || raw.trim().isEmpty) return true;
+    return raw == 'true' || raw == '1';
+  }
+
+  Future<void> setEnableAdvisorAlerts(bool value) =>
+      _storage.write(key: enableAdvisorAlertsKey, value: value ? 'true' : 'false');
+
+  /// Absolute % price move vs previous snapshot before alerting (default 5).
+  Future<double> getPriceMovePct() async {
+    final raw = await _storage.read(key: priceMovePctKey);
+    return double.tryParse(raw ?? '') ?? 5.0;
+  }
+
+  Future<void> setPriceMovePct(double value) =>
+      _storage.write(key: priceMovePctKey, value: value.toString());
+
+  /// Absolute % USD-position change vs previous snapshot (default 10).
+  Future<double> getDriftPct() async {
+    final raw = await _storage.read(key: driftPctKey);
+    return double.tryParse(raw ?? '') ?? 10.0;
+  }
+
+  Future<void> setDriftPct(double value) =>
+      _storage.write(key: driftPctKey, value: value.toString());
+
+  /// Dedup keys already shown (goal:1:80, price:BTC:5, drift:ETH, …).
+  Future<Set<String>> getFiredAlertKeys() async {
+    final raw = await _storage.read(key: firedAlertKeysKey);
+    if (raw == null || raw.trim().isEmpty) return <String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded.map((e) => '$e').where((s) => s.isNotEmpty).toSet();
+      }
+    } catch (_) {}
+    return <String>{};
+  }
+
+  Future<void> setFiredAlertKeys(Set<String> keys) async {
+    if (keys.isEmpty) {
+      await _storage.delete(key: firedAlertKeysKey);
+    } else {
+      await _storage.write(key: firedAlertKeysKey, value: jsonEncode(keys.toList()..sort()));
+    }
+  }
 
   /// Persists AI advisor endpoint + model (and optional API key).
   Future<void> setAiConfig({required String baseUrl, required String model, String? apiKey}) async {

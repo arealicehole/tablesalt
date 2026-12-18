@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/services_provider.dart';
+import '../services/advisor_alert_runner.dart';
+import '../services/database_service.dart';
 import '../services/portfolio_analytics.dart';
 import '../services/price_service.dart';
 import '../theme/app_theme.dart';
@@ -41,6 +43,8 @@ class PortfolioTab extends ConsumerStatefulWidget {
 
 class _PortfolioTabState extends ConsumerState<PortfolioTab> {
   Map<String, PriceQuote> _quotes = <String, PriceQuote>{};
+  Map<String, double> _previousQuotes = <String, double>{};
+  Map<String, double> _previousPositionUsd = <String, double>{};
   bool _loadingPrices = false;
   int _seenRefresh = 0;
   final Map<String, TextEditingController> _overrideControllers =
@@ -185,6 +189,8 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
           ? 'Priced $priced/${symbols.length} holdings.'
           : 'Priced $priced/${symbols.length}. Missing: ${missing.join(", ")}. Set Prices tab or CoinGecko id.';
       messenger.showSnackBar(SnackBar(content: Text(msg)));
+
+      await _runAdvisorAlerts(holdingsDb: db, quotes: quotes, messenger: messenger);
     } on PriceFetchException catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
@@ -193,6 +199,53 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
         setState(() => _loadingPrices = false);
         _reportLive();
       }
+    }
+  }
+
+  Future<void> _runAdvisorAlerts({
+    required DatabaseService holdingsDb,
+    required Map<String, PriceQuote> quotes,
+    required ScaffoldMessengerState messenger,
+  }) async {
+    try {
+      final holdings = await holdingsDb.computeHoldings();
+      final quotePrices = <String, double>{};
+      for (final e in quotes.entries) {
+        quotePrices[e.key.toUpperCase()] = e.value.price;
+      }
+      final positionUsd = <String, double>{};
+      for (final e in holdings.entries) {
+        final sym = e.key.toUpperCase();
+        final qty = e.value['qty'] ?? 0.0;
+        final px = quotePrices[sym];
+        if (px == null || qty <= 0) continue;
+        positionUsd[sym] = qty * px;
+      }
+
+      final prevQuotes = Map<String, double>.from(_previousQuotes);
+      final prevPos = Map<String, double>.from(_previousPositionUsd);
+
+      final runner = AdvisorAlertRunner(
+        settings: ref.read(settingsServiceProvider),
+        goals: ref.read(goalsDatabaseServiceProvider),
+      );
+      await runner.run(
+        holdings: holdings,
+        quotes: quotePrices,
+        previousQuotes: prevQuotes.isEmpty ? null : prevQuotes,
+        previousPositionUsd: prevPos.isEmpty ? null : prevPos,
+        onPermissionDenied: (msg) async {
+          messenger.showSnackBar(SnackBar(content: Text(msg)));
+        },
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _previousQuotes = quotePrices;
+        _previousPositionUsd = positionUsd;
+      });
+    } catch (_) {
+      // Alerts are advisory — never fail the price refresh path.
     }
   }
 
