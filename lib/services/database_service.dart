@@ -86,6 +86,30 @@ class DatabaseService {
       'archived INTEGER NOT NULL DEFAULT 0)',
     );
 
+    // Advisor multi-session chat (TSALT-5) — ensure before early returns.
+    await _db.execute(
+      'CREATE TABLE IF NOT EXISTS advisor_chat_sessions ('
+      'id TEXT PRIMARY KEY, '
+      "title TEXT NOT NULL DEFAULT '', "
+      'updated_at TEXT NOT NULL, '
+      'created_at TEXT NOT NULL)',
+    );
+    await _db.execute(
+      'CREATE TABLE IF NOT EXISTS advisor_chat_messages ('
+      'id TEXT PRIMARY KEY, '
+      'session_id TEXT NOT NULL, '
+      'role TEXT NOT NULL, '
+      'text TEXT NOT NULL, '
+      'is_error INTEGER NOT NULL DEFAULT 0, '
+      'created_at TEXT NOT NULL, '
+      'sort_index INTEGER NOT NULL DEFAULT 0)',
+    );
+    await _db.execute(
+      'CREATE TABLE IF NOT EXISTS advisor_chat_meta ('
+      'key TEXT PRIMARY KEY, '
+      'value TEXT)',
+    );
+
     final txnCols = await _db.rawQuery('PRAGMA table_info(transactions)');
     if (txnCols.isEmpty) {
       await _createLedgerTable();

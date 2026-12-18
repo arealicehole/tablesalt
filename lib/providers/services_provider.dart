@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import '../services/ai_service.dart';
 import '../services/database_service.dart';
 import '../services/goals_database_service.dart';
+import '../services/advisor_chat_store.dart';
 import '../services/price_service.dart';
 import '../services/settings_service.dart';
 
@@ -18,6 +19,11 @@ final Provider<DatabaseService> databaseServiceProvider = Provider<DatabaseServi
 /// Goals CRUD on the shared sqflite DB.
 final Provider<GoalsDatabaseService> goalsDatabaseServiceProvider = Provider<GoalsDatabaseService>((Ref ref) {
   return GoalsDatabaseService(ref.watch(databaseServiceProvider));
+});
+
+/// Multi-session advisor chat persistence on the shared sqflite DB.
+final Provider<AdvisorChatStore> advisorChatStoreProvider = Provider<AdvisorChatStore>((Ref ref) {
+  return AdvisorChatStore(ref.watch(databaseServiceProvider));
 });
 
 /// Secure storage wrapper for API keys and AI configuration.

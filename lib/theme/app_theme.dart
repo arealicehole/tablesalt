@@ -48,12 +48,21 @@ ThemeData _build() {
     colorScheme: const ColorScheme.dark(
       primary: kSaltWhite,
       onPrimary: Color(0xFF0B0D10),
+      primaryContainer: kTsGoldSoft,
+      onPrimaryContainer: kTsText,
       secondary: kTsGold,
       onSecondary: Color(0xFF0B0D10),
+      secondaryContainer: kTsSurface2,
+      onSecondaryContainer: kTsText,
       surface: kTsSurface,
       onSurface: kTsText,
+      surfaceContainerHigh: kTsSurface2,
+      surfaceContainerHighest: Color(0xFF1C2433),
+      outline: kTsDim,
       error: kTsRed,
       onError: kTsText,
+      errorContainer: Color(0xFF3A1519),
+      onErrorContainer: kTsText,
     ),
     scaffoldBackgroundColor: kTsBg,
     textTheme: base.textTheme.apply(
@@ -117,7 +126,8 @@ ThemeData _build() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: kTsBg,
+      fillColor: kTsSurface2,
+      hintStyle: const TextStyle(color: kTsMuted),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(11),
@@ -131,6 +141,11 @@ ThemeData _build() {
         borderRadius: BorderRadius.circular(11),
         borderSide: const BorderSide(color: kTsGold),
       ),
+    ),
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: kTsGold,
+      selectionColor: kTsGold.withValues(alpha: 0.35),
+      selectionHandleColor: kTsGold,
     ),
   );
 }

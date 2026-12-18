@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 
 import '../providers/services_provider.dart';
 import '../services/advisor_chat_history.dart';
+import '../services/advisor_chat_store.dart';
 import '../services/advisor_context_builder.dart';
 import '../services/ai_service.dart';
 import '../services/live_price_fetcher.dart';
+import '../theme/app_theme.dart';
 import 'goals_screen.dart';
 
 /// A single chat message in the advisor conversation.
@@ -22,6 +24,10 @@ class _ChatMessage {
   final String role;
   final String text;
   final bool isError;
+
+  factory _ChatMessage.fromStored(AdvisorChatMessage m) {
+    return _ChatMessage(role: m.role, text: m.text, isError: m.isError);
+  }
 }
 
 /// Provider holding the current conversation for this screen instance.
@@ -47,13 +53,199 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   String? _cachedSystemPrompt;
   DateTime? _cacheAt;
 
+  String? _sessionId;
+  String _sessionTitle = '';
+  bool _hydrating = true;
+
   static const Duration _cacheTtl = Duration(seconds: 60);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _hydrate());
+  }
 
   @override
   void dispose() {
     _input.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  Future<void> _hydrate() async {
+    final store = ref.read(advisorChatStoreProvider);
+    try {
+      var activeId = await store.getActiveSessionId();
+      if (activeId == null) {
+        final session = await store.createSession();
+        activeId = session.id;
+        await store.setActiveSessionId(activeId);
+      }
+      final messages = await store.getMessages(activeId);
+      final sessions = await store.listSessions();
+      final match = sessions.where((s) => s.id == activeId);
+      if (!mounted) return;
+      setState(() {
+        _sessionId = activeId;
+        _sessionTitle = match.isEmpty ? '' : match.first.title;
+        _hydrating = false;
+      });
+      ref.read(_chatHistoryProvider.notifier).state =
+          messages.map(_ChatMessage.fromStored).toList();
+      if (messages.isNotEmpty) _scrollToEnd();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _hydrating = false);
+    }
+  }
+
+  Future<String> _ensureSession() async {
+    final existing = _sessionId;
+    if (existing != null && existing.isNotEmpty) return existing;
+    final store = ref.read(advisorChatStoreProvider);
+    final session = await store.createSession();
+    await store.setActiveSessionId(session.id);
+    if (mounted) {
+      setState(() {
+        _sessionId = session.id;
+        _sessionTitle = session.title;
+      });
+    }
+    return session.id;
+  }
+
+  Future<void> _newChat() async {
+    final store = ref.read(advisorChatStoreProvider);
+    final session = await store.createSession();
+    await store.setActiveSessionId(session.id);
+    if (!mounted) return;
+    setState(() {
+      _sessionId = session.id;
+      _sessionTitle = '';
+    });
+    ref.read(_chatHistoryProvider.notifier).state = const <_ChatMessage>[];
+  }
+
+  Future<void> _openSession(AdvisorChatSession session) async {
+    final store = ref.read(advisorChatStoreProvider);
+    await store.setActiveSessionId(session.id);
+    final messages = await store.getMessages(session.id);
+    if (!mounted) return;
+    setState(() {
+      _sessionId = session.id;
+      _sessionTitle = session.title;
+    });
+    ref.read(_chatHistoryProvider.notifier).state =
+        messages.map(_ChatMessage.fromStored).toList();
+    _scrollToEnd();
+  }
+
+  Future<void> _deleteSession(AdvisorChatSession session) async {
+    final store = ref.read(advisorChatStoreProvider);
+    final wasActive = _sessionId == session.id;
+    await store.deleteSession(session.id);
+    if (!mounted) return;
+    if (wasActive) {
+      await _newChat();
+    }
+  }
+
+  Future<void> _showSessionsSheet() async {
+    final store = ref.read(advisorChatStoreProvider);
+    final sessions = await store.listSessions();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: kTsSurface,
+      showDragHandle: true,
+      builder: (ctx) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Row(
+                  children: <Widget>[
+                    const Expanded(
+                      child: Text(
+                        'Sessions',
+                        style: TextStyle(
+                          color: kTsText,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _newChat();
+                      },
+                      icon: const Icon(Icons.add, size: 18, color: kTsGold),
+                      label: const Text('New chat', style: TextStyle(color: kTsGold)),
+                    ),
+                  ],
+                ),
+              ),
+              if (sessions.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('No past chats yet.', style: TextStyle(color: kTsMuted)),
+                )
+              else
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: sessions.length,
+                    itemBuilder: (_, i) {
+                      final s = sessions[i];
+                      final active = s.id == _sessionId;
+                      final title = s.title.trim().isEmpty
+                          ? 'Chat · ${_shortDate(s.createdAt)}'
+                          : s.title;
+                      return ListTile(
+                        selected: active,
+                        selectedTileColor: kTsGoldSoft,
+                        title: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: kTsText, fontSize: 14),
+                        ),
+                        subtitle: Text(
+                          _shortDate(s.updatedAt),
+                          style: const TextStyle(color: kTsDim, fontSize: 11),
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline, color: kTsDim),
+                          tooltip: 'Delete',
+                          onPressed: () async {
+                            Navigator.of(ctx).pop();
+                            await _deleteSession(s);
+                          },
+                        ),
+                        onTap: () {
+                          Navigator.of(ctx).pop();
+                          _openSession(s);
+                        },
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  static String _shortDate(String iso) {
+    final dt = DateTime.tryParse(iso)?.toLocal();
+    if (dt == null) return '';
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '${dt.year}-$m-$d';
   }
 
   Future<String?> _systemPromptIfEnabled() async {
@@ -117,11 +309,23 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     if (question.isEmpty) return;
     _input.clear();
 
+    final store = ref.read(advisorChatStoreProvider);
+    final sessionId = await _ensureSession();
+
     final history = List<_ChatMessage>.from(ref.read(_chatHistoryProvider));
     history.add(_ChatMessage(role: 'user', text: question));
     ref.read(_chatHistoryProvider.notifier).state = history;
     ref.read(_chatBusyProvider.notifier).state = true;
     _scrollToEnd();
+
+    await store.appendMessage(sessionId: sessionId, role: 'user', text: question);
+    if (_sessionTitle.trim().isEmpty && mounted) {
+      setState(() {
+        _sessionTitle = question.length <= AdvisorChatStore.titleMaxChars
+            ? question
+            : question.substring(0, AdvisorChatStore.titleMaxChars);
+      });
+    }
 
     try {
       final service = await ref.read(aiServiceProvider.future);
@@ -134,8 +338,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       final systemPrompt = await _systemPromptIfEnabled();
       final answer = await service.ask(question, priorTurns, systemPrompt: systemPrompt);
       history.add(_ChatMessage(role: 'assistant', text: answer));
+      await store.appendMessage(sessionId: sessionId, role: 'assistant', text: answer);
     } on AiServiceException catch (e) {
       history.add(_ChatMessage(role: 'assistant', text: e.message, isError: true));
+      await store.appendMessage(
+        sessionId: sessionId,
+        role: 'assistant',
+        text: e.message,
+        isError: true,
+      );
     } finally {
       ref.read(_chatBusyProvider.notifier).state = false;
       ref.read(_chatHistoryProvider.notifier).state = List<_ChatMessage>.from(history);
@@ -165,24 +376,55 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   Widget build(BuildContext context) {
     final messages = ref.watch(_chatHistoryProvider);
     final busy = ref.watch(_chatBusyProvider);
+    final chromeTitle = _sessionTitle.trim().isEmpty ? 'Advisor' : _sessionTitle;
 
     return Column(
       children: <Widget>[
-        Expanded(
-          child: messages.isEmpty
-              ? _EmptyState(onManageGoals: _openGoals)
-              : ListView.builder(
-                  controller: _scroll,
-                  padding: const EdgeInsets.all(12),
-                  itemCount: messages.length + (busy ? 1 : 0),
-                  itemBuilder: (context, index) {
-                    if (index == messages.length) {
-                      return const _TypingBubble();
-                    }
-                    final m = messages[index];
-                    return _MessageBubble(message: m);
-                  },
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  chromeTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: kTsText,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
+              ),
+              TextButton(
+                onPressed: _hydrating ? null : _showSessionsSheet,
+                child: const Text('Sessions', style: TextStyle(color: kTsGold)),
+              ),
+              IconButton(
+                tooltip: 'New chat',
+                onPressed: _hydrating || busy ? null : _newChat,
+                icon: const Icon(Icons.edit_square, color: kTsMuted, size: 20),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _hydrating
+              ? const Center(child: CircularProgressIndicator(strokeWidth: 2, color: kTsGold))
+              : messages.isEmpty
+                  ? _EmptyState(onManageGoals: _openGoals)
+                  : ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.all(12),
+                      itemCount: messages.length + (busy ? 1 : 0),
+                      itemBuilder: (context, index) {
+                        if (index == messages.length) {
+                          return const _TypingBubble();
+                        }
+                        final m = messages[index];
+                        return _MessageBubble(message: m);
+                      },
+                    ),
         ),
         const Divider(height: 1),
         SafeArea(
@@ -194,9 +436,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 Expanded(
                   child: TextField(
                     controller: _input,
-                    enabled: !busy,
+                    enabled: !busy && !_hydrating,
+                    style: const TextStyle(color: kTsText),
+                    cursorColor: kTsGold,
                     decoration: InputDecoration(
                       hintText: 'Ask about your portfolio...',
+                      hintStyle: const TextStyle(color: kTsMuted),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     ),
@@ -205,7 +450,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 ),
                 const SizedBox(width: 8),
                 IconButton.filled(
-                  onPressed: busy ? null : _send,
+                  onPressed: busy || _hydrating ? null : _send,
                   icon: const Icon(Icons.send),
                   tooltip: 'Send',
                 ),
@@ -263,14 +508,18 @@ class _MessageBubble extends StatelessWidget {
     final isUser = message.role == 'user';
     final scheme = Theme.of(context).colorScheme;
     final Color bubbleColor;
+    final BorderSide? borderSide;
     if (isUser) {
-      bubbleColor = scheme.primaryContainer;
+      bubbleColor = kTsGoldSoft;
+      borderSide = const BorderSide(color: kTsBorder);
     } else if (message.isError) {
       bubbleColor = scheme.errorContainer;
+      borderSide = null;
     } else {
       bubbleColor = scheme.surfaceContainerHigh;
+      borderSide = null;
     }
-    final Color textColor = message.isError ? scheme.onErrorContainer : scheme.onSurface;
+    final Color textColor = message.isError ? scheme.onErrorContainer : kTsText;
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -279,6 +528,7 @@ class _MessageBubble extends StatelessWidget {
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
         decoration: BoxDecoration(
           color: bubbleColor,
+          border: borderSide == null ? null : Border.fromBorderSide(borderSide),
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(16),
             topRight: const Radius.circular(16),
@@ -287,7 +537,10 @@ class _MessageBubble extends StatelessWidget {
           ),
         ),
         child: isUser
-            ? SelectableText(message.text)
+            ? SelectableText(
+                message.text,
+                style: const TextStyle(color: kTsText),
+              )
             : MarkdownBody(
                 data: message.text,
                 selectable: true,
