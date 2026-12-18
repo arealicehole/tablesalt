@@ -6,6 +6,7 @@ import '../services/portfolio_analytics.dart';
 import '../services/price_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/allocation_chart.dart';
+import '../widgets/asset_sheet.dart';
 import '../widgets/capital_flow_chart.dart';
 import '../widgets/ts_chrome.dart';
 import '../widgets/value_vs_cost_chart.dart';
@@ -331,10 +332,10 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
                 )
               else
                 ...holdingRows.map(
-                  (row) => _holdingCard(
+                  (row) => _holdingRow(
                     context,
-                    row.symbol,
-                    holdings[row.symbol]!,
+                    row,
+                    summary.portfolioValue,
                     types[row.symbol.toUpperCase()] ?? 'crypto',
                   ),
                 ),
@@ -480,83 +481,147 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
     );
   }
 
-  Widget _holdingCard(BuildContext context, String sym, Map<String, double> held, String assetType) {
+  String _fmtQty(double v) {
+    if (v == 0) return '0';
+    if (v.abs() >= 1000) return v.toStringAsFixed(2);
+    if (v.abs() >= 1) return v.toStringAsFixed(v % 1 == 0 ? 0 : 4);
+    return v.toStringAsFixed(8);
+  }
+
+  String _fmtPrice(double v) {
+    if (v >= 1000) return _fmtUsd(v);
+    if (v >= 1) return '\$${v.toStringAsFixed(2)}';
+    if (v >= 0.01) return '\$${v.toStringAsFixed(4)}';
+    return '\$${v.toStringAsFixed(8)}';
+  }
+
+  Widget _holdingRow(
+    BuildContext context,
+    HoldingRow row,
+    double portfolioValue,
+    String assetType,
+  ) {
+    final sym = row.symbol;
     final key = sym.toLowerCase();
     final q = _quotes[key];
-    final qty = held['qty'] ?? 0.0;
-    final basis = held['cost_basis'] ?? 0.0;
-    final avg = qty > 1e-12 ? basis / qty : 0.0;
+    final pnlColor = row.unrealizedPnl >= 0 ? kTsGreen : kTsRed;
+    final unrealizedPct = row.costBasis > 1e-12 ? (row.unrealizedPnl / row.costBasis) * 100.0 : 0.0;
+    final ch = q?.change24hPct;
+    final color = AllocationChart.colorFor(sym);
     final resolvedHint = q?.resolvedId ?? resolveCoinId(sym);
-
     final ctrl = _controllerFor(sym, resolvedHint);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      child: ExpansionTile(
-        title: Text(sym, style: Theme.of(context).textTheme.titleSmall),
-        subtitle: Text(
-          q != null
-              ? 'Qty: ${qty.toStringAsFixed(qty % 1 == 0 ? 0 : 8)} · Value: \$${(q.price * qty).toStringAsFixed(2)}'
-              : 'Qty: ${qty.toStringAsFixed(qty % 1 == 0 ? 0 : 8)} · Value: \$—',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () {
+          showAssetSheet(
+            context: context,
+            symbol: sym,
+            row: row,
+            portfolioValue: portfolioValue,
+            quote: q,
+            assetType: assetType,
+            cgIdController: ctrl,
+            onQuickTrade: (mode) async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AddTransactionScreen(
+                    initialMode: mode,
+                    initialSymbol: sym,
+                  ),
+                ),
+              );
+            },
+            onSavePricing: () => _saveOverride(sym),
+            onAssetType: (type) => _saveAssetType(sym, type),
+            loadRecentTxs: () async {
+              final txs = await ref.read(databaseServiceProvider).getTransactions(symbol: sym);
+              return txs.take(10).toList();
+            },
+            onRefreshQuote: q != null && q.source != 'manual' ? _refreshPrices : null,
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.22),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: color.withValues(alpha: 0.55)),
+                ),
+                child: Text(
+                  sym.isNotEmpty ? sym[0].toUpperCase() : '?',
+                  style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 14),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      sym,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: kTsText,
+                          ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${_fmtQty(row.qty)} · avg ${_fmtPrice(row.avgCost)}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: kTsMuted),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: <Widget>[
+                  Text(
+                    _fmtUsd(row.value),
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: kTsText,
+                        ),
+                  ),
+                  Text(
+                    '${_fmtSignedUsd(row.unrealizedPnl)} (${_fmtSignedPct(unrealizedPct)})',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: pnlColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                  Text.rich(
+                    TextSpan(
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: kTsMuted),
+                      children: <InlineSpan>[
+                        TextSpan(text: _fmtPrice(row.price)),
+                        if (ch != null) ...[
+                          const TextSpan(text: ' · '),
+                          TextSpan(
+                            text: _fmtSignedPct(ch),
+                            style: TextStyle(
+                              color: ch >= 0 ? kTsGreen : kTsRed,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-        trailing: q != null
-            ? Text('\$${q.price.toStringAsFixed(4)}')
-            : const Icon(Icons.circle_outlined),
-        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        children: <Widget>[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              q != null
-                  ? 'Source: ${q.source} · ID: ${q.resolvedId}\nCost basis: \$${basis.toStringAsFixed(2)} · Avg: \$${avg.toStringAsFixed(8)}'
-                  : 'No live price. Set the CoinGecko coin id below (e.g. iagon for IAG).',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: ctrl,
-            decoration: InputDecoration(
-              labelText: 'CoinGecko id for $sym',
-              hintText: 'e.g. iagon, monero, bitcoin',
-              border: const OutlineInputBorder(),
-              isDense: true,
-            ),
-            autocorrect: false,
-            enableSuggestions: false,
-          ),
-          const SizedBox(height: 8),
-          _assetTypeSelector(context, sym, assetType),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.tonal(
-              onPressed: () => _saveOverride(sym),
-              child: const Text('Save id + refresh'),
-            ),
-          ),
-        ],
       ),
-    );
-  }
-
-  Widget _assetTypeSelector(BuildContext context, String sym, String selected) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text('Asset type (pricing feed)', style: Theme.of(context).textTheme.labelSmall),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          children: <String>['crypto', 'stock', 'metal'].map((t) {
-            return ChoiceChip(
-              label: Text(_providerFor(t)),
-              selected: selected == t,
-              onSelected: (_) => _saveAssetType(sym, t),
-            );
-          }).toList(),
-        ),
-      ],
     );
   }
 

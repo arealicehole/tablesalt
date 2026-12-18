@@ -13,7 +13,10 @@ class AddTransactionScreen extends ConsumerStatefulWidget {
   /// Preselects a mode when opened from an asset-specific action.
   final String? initialMode;
 
-  const AddTransactionScreen({super.key, this.initialMode});
+  /// Prefills from/to asset from an asset sheet quick-trade action.
+  final String? initialSymbol;
+
+  const AddTransactionScreen({super.key, this.initialMode, this.initialSymbol});
 
   @override
   ConsumerState<AddTransactionScreen> createState() => _AddTransactionScreenState();
@@ -52,6 +55,14 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     if (_mode == 'Sell' || _mode == 'Spend') {
       // Sell/Spend pull FROM a held asset; USD is not meaningful here.
       _fromAssetController.clear();
+    }
+    final sym = widget.initialSymbol?.trim().toUpperCase();
+    if (sym != null && sym.isNotEmpty) {
+      if (_mode == 'Buy' || _mode == 'Deposit / Airdrop / Receive') {
+        _toAssetController.text = sym;
+      } else if (_mode == 'Sell' || _mode == 'Spend' || _mode == 'Swap') {
+        _fromAssetController.text = sym;
+      }
     }
   }
 
