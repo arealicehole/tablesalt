@@ -532,6 +532,21 @@ class DatabaseService {
     return out;
   }
 
+  /// `updated_at` timestamps for stored prices (UPPERCASE symbol → UTC DateTime).
+  Future<Map<String, DateTime>> getPriceUpdatedAt() async {
+    await _ensureSchema();
+    final rows = await _db.query('prices');
+    final out = <String, DateTime>{};
+    for (final r in rows) {
+      final sym = '${r['symbol']}'.toUpperCase();
+      final raw = r['updated_at'];
+      if (raw == null || '$raw'.trim().isEmpty) continue;
+      final dt = DateTime.tryParse('$raw');
+      if (dt != null) out[sym] = dt.toUtc();
+    }
+    return out;
+  }
+
   /// Upsert price map (web `persist_prices_to_db`). Keys normalized UPPERCASE.
   Future<void> persistPrices(Map<String, double> priceMap) async {
     await _ensureSchema();

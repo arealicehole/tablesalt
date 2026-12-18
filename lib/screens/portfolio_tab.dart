@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/services_provider.dart';
 import '../services/advisor_alert_runner.dart';
 import '../services/database_service.dart';
+import '../services/live_price_fetcher.dart';
 import '../services/portfolio_analytics.dart';
 import '../services/price_service.dart';
 import '../theme/app_theme.dart';
@@ -45,6 +46,7 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
   Map<String, PriceQuote> _quotes = <String, PriceQuote>{};
   Map<String, double> _previousQuotes = <String, double>{};
   Map<String, double> _previousPositionUsd = <String, double>{};
+  bool _baselinesLoaded = false;
   bool _loadingPrices = false;
   int _seenRefresh = 0;
   final Map<String, TextEditingController> _overrideControllers =
@@ -113,62 +115,8 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
         return;
       }
 
-      final types = await db.getAssetTypes();
-      final overrides = await settings.getCoinGeckoIdOverrides();
-      final avKey = await settings.getAlphaVantageApiKey();
-      final cgKey = await settings.getCoinGeckoApiKey();
-
-      final stocks = <String>[];
-      final metals = <String>[];
-      final cryptos = <String>[];
-      for (final s in symbols) {
-        final t = (types[s.toUpperCase()] ?? 'crypto').toLowerCase();
-        if (t == 'stock') {
-          stocks.add(s);
-        } else if (t == 'metal') {
-          metals.add(s);
-        } else {
-          cryptos.add(s);
-        }
-      }
-
-      final quotes = <String, PriceQuote>{};
-
-      if (stocks.isNotEmpty && avKey != null && avKey.trim().isNotEmpty) {
-        try {
-          quotes.addAll(await AlphaVantageStockService(apiKey: avKey).fetchQuotes(stocks));
-        } catch (_) {}
-      }
-
-      if (cryptos.isNotEmpty) {
-        try {
-          quotes.addAll(await CoinGeckoPriceService(
-            apiKey: cgKey,
-            idOverrides: overrides,
-          ).fetchQuotes(cryptos));
-        } catch (_) {}
-      }
-
-      if (metals.isNotEmpty) {
-        try {
-          quotes.addAll(await MetalsPriceService().fetchQuotes(metals));
-        } catch (_) {}
-      }
-
-      final manual = await db.getManualPrices();
-      for (final s in symbols) {
-        final key = s.toLowerCase();
-        if (quotes.containsKey(key)) continue;
-        final px = manual[s.toUpperCase()];
-        if (px != null && px > 0) {
-          quotes[key] = PriceQuote(
-            symbol: key,
-            price: px,
-            source: 'manual',
-            resolvedId: 'db:$key',
-          );
-        }
-      }
+      final fetched = await fetchPortfolioQuotes(db: db, settings: settings, symbols: symbols);
+      final quotes = fetched.quotes;
 
       final toStore = <String, double>{};
       for (final e in quotes.entries) {
@@ -202,12 +150,23 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
     }
   }
 
+  Future<void> _ensureAlertBaselinesLoaded() async {
+    if (_baselinesLoaded) return;
+    final settings = ref.read(settingsServiceProvider);
+    final quotes = await settings.getPreviousAlertQuotes();
+    final pos = await settings.getPreviousAlertPositions();
+    _previousQuotes = quotes;
+    _previousPositionUsd = pos;
+    _baselinesLoaded = true;
+  }
+
   Future<void> _runAdvisorAlerts({
     required DatabaseService holdingsDb,
     required Map<String, PriceQuote> quotes,
     required ScaffoldMessengerState messenger,
   }) async {
     try {
+      await _ensureAlertBaselinesLoaded();
       final holdings = await holdingsDb.computeHoldings();
       final quotePrices = <String, double>{};
       for (final e in quotes.entries) {
@@ -224,9 +183,10 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
 
       final prevQuotes = Map<String, double>.from(_previousQuotes);
       final prevPos = Map<String, double>.from(_previousPositionUsd);
+      final settings = ref.read(settingsServiceProvider);
 
       final runner = AdvisorAlertRunner(
-        settings: ref.read(settingsServiceProvider),
+        settings: settings,
         goals: ref.read(goalsDatabaseServiceProvider),
       );
       await runner.run(
@@ -238,6 +198,9 @@ class _PortfolioTabState extends ConsumerState<PortfolioTab> {
           messenger.showSnackBar(SnackBar(content: Text(msg)));
         },
       );
+
+      await settings.setPreviousAlertQuotes(quotePrices);
+      await settings.setPreviousAlertPositions(positionUsd);
 
       if (!mounted) return;
       setState(() {

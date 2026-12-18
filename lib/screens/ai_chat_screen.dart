@@ -4,17 +4,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 
 import '../providers/services_provider.dart';
+import '../services/advisor_chat_history.dart';
 import '../services/advisor_context_builder.dart';
 import '../services/ai_service.dart';
+import '../services/live_price_fetcher.dart';
 import 'goals_screen.dart';
 
 /// A single chat message in the advisor conversation.
 class _ChatMessage {
-  const _ChatMessage({required this.role, required this.text});
+  const _ChatMessage({
+    required this.role,
+    required this.text,
+    this.isError = false,
+  });
 
   /// Either 'user' or 'assistant'.
   final String role;
   final String text;
+  final bool isError;
 }
 
 /// Provider holding the current conversation for this screen instance.
@@ -64,13 +71,40 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final db = ref.read(databaseServiceProvider);
     final goals = ref.read(goalsDatabaseServiceProvider);
     Map<String, double> prices = const <String, double>{};
+    Map<String, int> ages = const <String, int>{};
     try {
-      prices = await db.getManualPrices();
+      final fetched = await fetchPortfolioQuotes(db: db, settings: settings);
+      final updatedAt = await db.getPriceUpdatedAt();
+      final mapped = quotesToAdvisorPrices(
+        fetched.quotes,
+        fetchedAt: fetched.fetchedAt,
+        updatedAt: updatedAt,
+      );
+      prices = mapped.prices;
+      ages = mapped.ages;
     } catch (_) {
-      prices = const <String, double>{};
+      try {
+        prices = await db.getManualPrices();
+        final updatedAt = await db.getPriceUpdatedAt();
+        final nowUtc = DateTime.now().toUtc();
+        ages = <String, int>{
+          for (final e in prices.entries)
+            e.key: updatedAt[e.key] != null
+                ? nowUtc.difference(updatedAt[e.key]!).inSeconds.clamp(0, 365 * 86400)
+                : 86400,
+        };
+      } catch (_) {
+        prices = const <String, double>{};
+        ages = const <String, int>{};
+      }
     }
 
-    final builder = AdvisorContextBuilder(db: db, goals: goals, prices: prices);
+    final builder = AdvisorContextBuilder(
+      db: db,
+      goals: goals,
+      prices: prices,
+      priceAgeSeconds: ages,
+    );
     final ctx = await builder.build();
     final prompt = builder.toSystemPrompt(ctx);
     _cachedSystemPrompt = prompt;
@@ -92,16 +126,16 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     try {
       final service = await ref.read(aiServiceProvider.future);
       // Convert prior turns into the API's message format (exclude the
-      // question we just appended, since ask() adds it).
-      final priorTurns = <Map<String, String>>[
+      // question we just appended, since ask() adds it). Skip errors; cap at 20.
+      final priorTurns = buildAdvisorPriorTurns([
         for (final m in history.sublist(0, history.length - 1))
-          {'role': m.role, 'content': m.text},
-      ];
+          AdvisorChatTurn(role: m.role, text: m.text, isError: m.isError),
+      ]);
       final systemPrompt = await _systemPromptIfEnabled();
       final answer = await service.ask(question, priorTurns, systemPrompt: systemPrompt);
       history.add(_ChatMessage(role: 'assistant', text: answer));
     } on AiServiceException catch (e) {
-      history.add(_ChatMessage(role: 'assistant', text: e.message));
+      history.add(_ChatMessage(role: 'assistant', text: e.message, isError: true));
     } finally {
       ref.read(_chatBusyProvider.notifier).state = false;
       ref.read(_chatHistoryProvider.notifier).state = List<_ChatMessage>.from(history);
@@ -228,6 +262,15 @@ class _MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final isUser = message.role == 'user';
     final scheme = Theme.of(context).colorScheme;
+    final Color bubbleColor;
+    if (isUser) {
+      bubbleColor = scheme.primaryContainer;
+    } else if (message.isError) {
+      bubbleColor = scheme.errorContainer;
+    } else {
+      bubbleColor = scheme.surfaceContainerHigh;
+    }
+    final Color textColor = message.isError ? scheme.onErrorContainer : scheme.onSurface;
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -235,7 +278,7 @@ class _MessageBubble extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
         decoration: BoxDecoration(
-          color: isUser ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+          color: bubbleColor,
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(16),
             topRight: const Radius.circular(16),
@@ -250,12 +293,12 @@ class _MessageBubble extends StatelessWidget {
                 selectable: true,
                 styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
                   p: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurface,
+                        color: textColor,
                       ),
                   pPadding: EdgeInsets.zero,
                   blockSpacing: 8,
                   listBullet: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurface,
+                        color: textColor,
                       ),
                   code: Theme.of(context).textTheme.bodySmall?.copyWith(
                         fontFamily: 'monospace',

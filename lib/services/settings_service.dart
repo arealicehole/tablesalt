@@ -24,6 +24,8 @@ class SettingsService {
   static const String priceMovePctKey = 'price_move_pct';
   static const String driftPctKey = 'drift_pct';
   static const String firedAlertKeysKey = 'fired_advisor_alert_keys';
+  static const String previousAlertQuotesKey = 'previous_advisor_alert_quotes';
+  static const String previousAlertPositionsKey = 'previous_advisor_alert_positions';
   static const String coingeckoIdOverridesKey = 'coingecko_id_overrides';
 
   // ------------------------------------------------------------- API keys
@@ -143,6 +145,34 @@ class SettingsService {
     }
   }
 
+  /// Last quote snapshot (UPPERCASE symbol → USD) for cross-restart price alerts.
+  Future<Map<String, double>> getPreviousAlertQuotes() async {
+    final raw = await _storage.read(key: previousAlertQuotesKey);
+    return decodeDoubleMap(raw);
+  }
+
+  Future<void> setPreviousAlertQuotes(Map<String, double> quotes) async {
+    if (quotes.isEmpty) {
+      await _storage.delete(key: previousAlertQuotesKey);
+    } else {
+      await _storage.write(key: previousAlertQuotesKey, value: encodeDoubleMap(quotes));
+    }
+  }
+
+  /// Last position USD snapshot (UPPERCASE symbol → USD) for drift alerts.
+  Future<Map<String, double>> getPreviousAlertPositions() async {
+    final raw = await _storage.read(key: previousAlertPositionsKey);
+    return decodeDoubleMap(raw);
+  }
+
+  Future<void> setPreviousAlertPositions(Map<String, double> positions) async {
+    if (positions.isEmpty) {
+      await _storage.delete(key: previousAlertPositionsKey);
+    } else {
+      await _storage.write(key: previousAlertPositionsKey, value: encodeDoubleMap(positions));
+    }
+  }
+
   /// Persists AI advisor endpoint + model (and optional API key).
   Future<void> setAiConfig({required String baseUrl, required String model, String? apiKey}) async {
     await _write(aiBaseUrlKey, baseUrl);
@@ -154,4 +184,26 @@ class SettingsService {
 
   Future<void> _write(String key, String value) =>
       value.trim().isEmpty ? _storage.delete(key: key) : _storage.write(key: key, value: value);
+}
+
+/// Encode symbol→USD maps for secure storage (keys preserved as given).
+String encodeDoubleMap(Map<String, double> map) => jsonEncode(map);
+
+/// Decode JSON object of numbers; invalid/empty → empty map.
+Map<String, double> decodeDoubleMap(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return <String, double>{};
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return <String, double>{};
+    final out = <String, double>{};
+    for (final e in decoded.entries) {
+      final v = e.value;
+      final n = v is num ? v.toDouble() : double.tryParse('$v');
+      if (n == null) continue;
+      out['${e.key}'] = n;
+    }
+    return out;
+  } catch (_) {
+    return <String, double>{};
+  }
 }

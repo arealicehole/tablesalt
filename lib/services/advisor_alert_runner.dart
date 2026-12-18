@@ -6,13 +6,11 @@ import 'settings_service.dart';
 /// Loads settings + fired keys, evaluates alerts, shows only new ones.
 class AdvisorAlertRunner {
   AdvisorAlertRunner({
-    required SettingsService settings,
-    required GoalsDatabaseService goals,
+    required this._settings,
+    required this._goals,
     LocalNotificationService? notifications,
     this.evaluator = const AdvisorAlertEvaluator(),
-  })  : _settings = settings,
-        _goals = goals,
-        _notifications = notifications ?? LocalNotificationService.instance;
+  }) : _notifications = notifications ?? LocalNotificationService.instance;
 
   final SettingsService _settings;
   final GoalsDatabaseService _goals;

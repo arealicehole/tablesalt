@@ -86,7 +86,7 @@ class AiChatService {
         if (message is Map && message['content'] != null) return '${message['content']}';
       }
       throw const AiServiceException('AI returned no assistant content');
-    } on DioException catch (e, stackTrace) {
+    } on DioException catch (e) {
       // Extract detailed error info: status code + server's error message body
       final statusCode = e.response?.statusCode ?? 0;
       String errorMsg = '';
