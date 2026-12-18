@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/portfolio_analytics.dart';
 import '../services/price_service.dart';
 import '../theme/app_theme.dart';
-import 'allocation_chart.dart';
+import 'asset_icon.dart';
 import 'ts_chrome.dart';
 
 /// Web-parity slide-up asset detail (`openAssetSheet` / `renderAssetSheet`).
@@ -146,7 +146,6 @@ class _AssetSheetBodyState extends State<_AssetSheetBody> {
   Widget build(BuildContext context) {
     final row = widget.row;
     final quote = widget.quote;
-    final color = AllocationChart.colorFor(row.symbol);
     final pnlColor = row.unrealizedPnl >= 0 ? kTsGreen : kTsRed;
     final unrealizedPct = row.costBasis > 1e-12 ? (row.unrealizedPnl / row.costBasis) * 100.0 : 0.0;
     final sharePct =
@@ -182,24 +181,7 @@ class _AssetSheetBodyState extends State<_AssetSheetBody> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Container(
-                          width: 40,
-                          height: 40,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.22),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: color.withValues(alpha: 0.55)),
-                          ),
-                          child: Text(
-                            row.symbol.isNotEmpty ? row.symbol[0].toUpperCase() : '?',
-                            style: TextStyle(
-                              color: color,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
+                        AssetIcon(symbol: row.symbol, size: 40, circular: true),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(

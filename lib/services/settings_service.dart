@@ -16,6 +16,7 @@ class SettingsService {
   static const String alphaVantageApiKeyKey = 'alpha_vantage_api_key';
   static const String aiBaseUrlKey = 'ai_base_url';
   static const String aiModelKey = 'ai_model';
+  static const String aiParseModelKey = 'ai_parse_model';
   static const String aiAdvisorApiKey = 'ai_api_key';
   static const String aiDisableThinkingKey = 'ai_disable_thinking';
   static const String enableAdvisorKey = 'enable_advisor';
@@ -63,6 +64,10 @@ class SettingsService {
   Future<String?> getAiBaseUrl() => _storage.read(key: aiBaseUrlKey);
 
   Future<String?> getAiModel() => _storage.read(key: aiModelKey);
+
+  Future<String?> getAiParseModel() => _storage.read(key: aiParseModelKey);
+
+  Future<void> setAiParseModel(String value) => _write(aiParseModelKey, value);
 
   Future<String?> getAiAdvisorApiKey() => _storage.read(key: aiAdvisorApiKey);
 

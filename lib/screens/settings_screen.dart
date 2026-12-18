@@ -19,6 +19,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final TextEditingController _baseUrlController = TextEditingController();
   final TextEditingController _modelController = TextEditingController();
+  final TextEditingController _parseModelController = TextEditingController();
   final TextEditingController _aiKeyController = TextEditingController();
   final TextEditingController _alphaVantageKeyController = TextEditingController();
   final TextEditingController _coinGeckoKeyController = TextEditingController();
@@ -39,6 +40,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final settings = ref.read(settingsServiceProvider);
     final baseUrl = await settings.getAiBaseUrl();
     final model = await settings.getAiModel();
+    final parseModel = await settings.getAiParseModel();
     final aiKey = await settings.getAiAdvisorApiKey();
     _disableThinking = await settings.getDisableThinking() ?? false;
     _enableAdvisor = await settings.getEnableAdvisor();
@@ -48,6 +50,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     setState(() {
       if (baseUrl != null && baseUrl.isNotEmpty) _baseUrlController.text = baseUrl;
       if (model != null && model.isNotEmpty) _modelController.text = model;
+      if (parseModel != null && parseModel.isNotEmpty) {
+        _parseModelController.text = parseModel;
+      }
       if (aiKey != null && aiKey.isNotEmpty) _aiKeyController.text = aiKey;
       if (avKey != null && avKey.isNotEmpty) _alphaVantageKeyController.text = avKey;
       if (cgKey != null && cgKey.isNotEmpty) _coinGeckoKeyController.text = cgKey;
@@ -58,6 +63,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void dispose() {
     _baseUrlController.dispose();
     _modelController.dispose();
+    _parseModelController.dispose();
     _aiKeyController.dispose();
     _alphaVantageKeyController.dispose();
     _coinGeckoKeyController.dispose();
@@ -74,6 +80,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         model: _modelController.text.trim(),
         apiKey: _aiKeyController.text.trim(),
       );
+      await settings.setAiParseModel(_parseModelController.text.trim());
       await settings.setDisableThinking(_disableThinking);
       // Rebuild aiServiceProvider with the new values.
       ref.read(aiConfigEpochProvider.notifier).state++;
@@ -227,6 +234,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         TextField(
           controller: _modelController,
           decoration: const InputDecoration(labelText: 'Model'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _parseModelController,
+          decoration: const InputDecoration(
+            labelText: 'Parse / Vision model',
+            hintText: 'inclusionai/ling-3.0-flash-vl',
+          ),
         ),
         const SizedBox(height: 12),
         TextField(

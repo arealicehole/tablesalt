@@ -1,19 +1,22 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/services_provider.dart';
+import '../services/ai_parse_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ts_chrome.dart';
 
 /// Native clone of the web app's trade form (static/app.js).
 ///
 /// The web app supports five transaction modes — Buy, Sell, Swap, Spend and
-/// Deposit/Airdrop/Receive — each with its own field layout. This screen
-/// mirrors those semantics exactly against the shared USD-swap ledger schema:
+/// Deposit/Airdrop/Receive — each with its own field layout, plus AI Parse.
+/// This screen mirrors those semantics exactly against the shared USD-swap
+/// ledger schema:
 ///   transactions(timestamp, txn_type, from_asset, from_amount, to_asset, to_amount, fee_usd, notes)
 ///
 /// When [embedded] is true (Trade tab body), AppBar is omitted and save does
-/// not pop a route. AI Parse stays TSALT-5 (not shown).
+/// not pop a route.
 class AddTransactionScreen extends ConsumerStatefulWidget {
   /// Preselects a mode when opened from an asset-specific action.
   final String? initialMode;
@@ -44,13 +47,22 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   final TextEditingController _toAmountController = TextEditingController();
   final TextEditingController _feeController = TextEditingController(text: '0');
   final TextEditingController _notesController = TextEditingController();
+  final TextEditingController _aiTextController = TextEditingController();
 
   List<String> _knownSymbols = const <String>[];
   bool _loadingSymbols = true;
   bool _saving = false;
   String? _validationError;
 
+  bool _parsing = false;
+  bool _recordingParsed = false;
+  List<Map<String, dynamic>>? _aiParsed;
+  List<int>? _aiImageBytes;
+  String? _aiImageName;
+  String? _aiImageMime;
+
   static const List<(String, String)> _modeItems = <(String, String)>[
+    ('AI Parse', 'AI Parse'),
     ('Buy', 'Buy'),
     ('Swap', 'Swap'),
     ('Sell', 'Sell'),
@@ -250,6 +262,146 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     }
   }
 
+  Future<void> _attachScreenshot() async {
+    final picked = await FilePicker.pickFiles(
+      type: FileType.image,
+      dialogTitle: 'Attach trade screenshot',
+    );
+    if (picked.isEmpty) return;
+    final file = picked.first;
+    late final List<int> bytes;
+    try {
+      bytes = await file.readAsBytes();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not read image bytes: $e')),
+      );
+      return;
+    }
+    if (bytes.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not read image bytes')),
+      );
+      return;
+    }
+    final name = file.name.toLowerCase();
+    String mime = 'image/png';
+    if (name.endsWith('.jpg') || name.endsWith('.jpeg')) {
+      mime = 'image/jpeg';
+    } else if (name.endsWith('.webp')) {
+      mime = 'image/webp';
+    } else if (name.endsWith('.gif')) {
+      mime = 'image/gif';
+    }
+    setState(() {
+      _aiImageBytes = bytes;
+      _aiImageName = file.name;
+      _aiImageMime = mime;
+    });
+  }
+
+  Future<void> _parseWithAi() async {
+    final text = _aiTextController.text.trim();
+    if (text.isEmpty && (_aiImageBytes == null || _aiImageBytes!.isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Describe a trade or attach a screenshot first')),
+      );
+      return;
+    }
+
+    setState(() {
+      _parsing = true;
+      _aiParsed = null;
+    });
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final settings = ref.read(settingsServiceProvider);
+      final baseUrl = (await settings.getAiBaseUrl())?.trim() ?? '';
+      final apiKey = (await settings.getAiAdvisorApiKey())?.trim() ?? '';
+      var parseModel = (await settings.getAiParseModel())?.trim() ?? '';
+      if (parseModel.isEmpty) parseModel = AiParseService.defaultModel;
+
+      final parsed = await AiParseService().parseTransactions(
+        text: text,
+        imageBytes: _aiImageBytes,
+        imageMime: _aiImageMime,
+        baseUrl: baseUrl,
+        apiKey: apiKey,
+        model: parseModel,
+      );
+      if (!mounted) return;
+      if (parsed.isEmpty) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('No transactions extracted — try being more explicit')),
+        );
+        setState(() => _aiParsed = null);
+      } else {
+        setState(() => _aiParsed = parsed);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is AiParseException ? e.message : '$e';
+      messenger.showSnackBar(SnackBar(content: Text(msg)));
+    } finally {
+      if (mounted) setState(() => _parsing = false);
+    }
+  }
+
+  Future<void> _recordAllParsed() async {
+    final list = _aiParsed;
+    if (list == null || list.isEmpty) return;
+    setState(() => _recordingParsed = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final db = ref.read(databaseServiceProvider);
+    var recorded = 0;
+    try {
+      for (final t in list) {
+        final type = '${t['txn_type']}';
+        if (type != 'Buy' && type != 'Sell' && type != 'Swap' && type != 'Spend') {
+          continue;
+        }
+        final date = t['date']?.toString();
+        final timestamp = (date != null && date.isNotEmpty)
+            ? date
+            : DateTime.now().toIso8601String();
+        final notesRaw = t['notes']?.toString().trim() ?? '';
+        final notes = notesRaw.isEmpty ? 'AI parsed' : notesRaw;
+        await db.insertTransaction(
+          timestamp: timestamp,
+          txnType: type,
+          fromAsset: t['from_asset']?.toString(),
+          fromAmount: (t['from_amount'] as num?)?.toDouble() ?? 0,
+          toAsset: t['to_asset']?.toString(),
+          toAmount: (t['to_amount'] as num?)?.toDouble() ?? 0,
+          feeUsd: (t['fee_usd'] as num?)?.toDouble() ?? 0,
+          notes: notes,
+        );
+        recorded++;
+      }
+      ref.read(assetListReloadProvider.notifier).state++;
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text('Recorded $recorded transaction(s)')));
+      setState(() {
+        _aiParsed = null;
+        _aiImageBytes = null;
+        _aiImageName = null;
+        _aiImageMime = null;
+        _aiTextController.clear();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text('Failed to record: $e')));
+    } finally {
+      if (mounted) setState(() => _recordingParsed = false);
+    }
+  }
+
+  void _discardParsed() {
+    setState(() => _aiParsed = null);
+  }
+
   @override
   void dispose() {
     _fromAssetController.dispose();
@@ -258,6 +410,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     _toAmountController.dispose();
     _feeController.dispose();
     _notesController.dispose();
+    _aiTextController.dispose();
     super.dispose();
   }
 
@@ -281,7 +434,154 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
     );
   }
 
-  Widget _formBody() {
+  Widget _aiParseBody() {
+    final parsed = _aiParsed;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        TsTradeModeRow(
+          modes: _modeItems,
+          selected: _mode,
+          onChanged: (m) => setState(() => _mode = m),
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          controller: _aiTextController,
+          decoration: const InputDecoration(
+            labelText: 'Describe your trade(s) in plain English',
+            hintText: 'e.g. Bought 200 ADA for \$85, then swapped 100 ADA for 450 IAG',
+            alignLabelWithHint: true,
+          ),
+          minLines: 4,
+          maxLines: 8,
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: <Widget>[
+            TsGhostBtn(
+              label: 'Attach Screenshot',
+              onTap: _parsing ? null : _attachScreenshot,
+              enabled: !_parsing,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _aiImageName ?? 'No file selected',
+                style: const TextStyle(fontSize: 12, color: kTsMuted),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (_aiImageBytes != null)
+              IconButton(
+                tooltip: 'Clear screenshot',
+                onPressed: _parsing
+                    ? null
+                    : () => setState(() {
+                          _aiImageBytes = null;
+                          _aiImageName = null;
+                          _aiImageMime = null;
+                        }),
+                icon: const Icon(Icons.close, size: 18, color: kTsDim),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        TsPrimaryBtn(
+          label: 'Parse with AI',
+          onTap: _parsing ? null : _parseWithAi,
+          enabled: !_parsing,
+          busy: _parsing,
+        ),
+        if (parsed != null && parsed.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text(
+            'Parsed ${parsed.length} Transaction(s) — Review',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.12 * 11,
+              color: kTsGold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...parsed.map((t) {
+            final type = '${t['txn_type']}';
+            final from = t['from_asset']?.toString() ?? '—';
+            final to = t['to_asset']?.toString() ?? '—';
+            final fromAmt = (t['from_amount'] as num?)?.toDouble() ?? 0;
+            final toAmt = (t['to_amount'] as num?)?.toDouble() ?? 0;
+            final fee = (t['fee_usd'] as num?)?.toDouble() ?? 0;
+            final notes = t['notes']?.toString() ?? '';
+            final date = t['date']?.toString() ?? 'Today';
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: kTsSurface2,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: kTsBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Text(
+                        type,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: kTsGold,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(date, style: const TextStyle(fontSize: 12, color: kTsMuted)),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '$from $fromAmt → $to $toAmt',
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: kTsText,
+                    ),
+                  ),
+                  if (fee > 0)
+                    Text('Fee: \$${fee.toStringAsFixed(2)}',
+                        style: const TextStyle(fontSize: 12, color: kTsMuted)),
+                  if (notes.isNotEmpty)
+                    Text(notes, style: const TextStyle(fontSize: 12, color: kTsMuted)),
+                ],
+              ),
+            );
+          }),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TsPrimaryBtn(
+                  label: 'Record All',
+                  onTap: _recordingParsed ? null : _recordAllParsed,
+                  enabled: !_recordingParsed,
+                  busy: _recordingParsed,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TsGhostBtn(
+                  label: 'Discard',
+                  onTap: _recordingParsed ? null : _discardParsed,
+                  enabled: !_recordingParsed,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _manualFormBody() {
     final isDeposit = _mode == 'Deposit / Airdrop / Receive';
 
     return Column(
@@ -378,14 +678,13 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
           enabled: !_saving,
           busy: _saving,
         ),
-        const SizedBox(height: 8),
-        const Text(
-          'AI Parse — coming in TSALT-5',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: kTsDim),
-        ),
       ],
     );
+  }
+
+  Widget _formBody() {
+    if (_mode == 'AI Parse') return _aiParseBody();
+    return _manualFormBody();
   }
 
   @override

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// Brand hexagon mark matching web HUD SVG.
+/// Real launcher foreground mark for the sticky HUD.
 class TsBrandMark extends StatelessWidget {
   const TsBrandMark({super.key, this.size = 20});
 
@@ -12,49 +12,17 @@ class TsBrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size(size, size),
-      painter: _HexBrandPainter(),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.22),
+      child: Image.asset(
+        'assets/brand/ic_launcher_foreground.png',
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.medium,
+      ),
     );
   }
-}
-
-class _HexBrandPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final stroke = Paint()
-      ..color = kTsGold
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.8
-      ..strokeJoin = StrokeJoin.round;
-    final fill = Paint()
-      ..color = kTsGold.withValues(alpha: 0.12)
-      ..style = PaintingStyle.fill;
-    final inner = Paint()
-      ..color = kTsGold.withValues(alpha: 0.75)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
-
-    final w = size.width;
-    final h = size.height;
-    final path = Path()
-      ..moveTo(w * 0.5, h * 0.104)
-      ..lineTo(w * 0.833, h * 0.3)
-      ..lineTo(w * 0.833, h * 0.7)
-      ..lineTo(w * 0.5, h * 0.896)
-      ..lineTo(w * 0.167, h * 0.7)
-      ..lineTo(w * 0.167, h * 0.3)
-      ..close();
-    canvas.drawPath(path, fill);
-    canvas.drawPath(path, stroke);
-
-    canvas.drawLine(Offset(w * 0.5, h * 0.104), Offset(w * 0.5, h * 0.896), inner);
-    canvas.drawLine(Offset(w * 0.167, h * 0.3), Offset(w * 0.5, h * 0.5), inner);
-    canvas.drawLine(Offset(w * 0.833, h * 0.3), Offset(w * 0.5, h * 0.5), inner);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// Thin sticky HUD header (web `.hud-header`).
