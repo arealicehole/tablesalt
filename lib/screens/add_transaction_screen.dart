@@ -274,7 +274,6 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen> {
   Future<void> _attachScreenshot() async {
     final picked = await FilePicker.pickFiles(
       type: FileType.image,
-      allowMultiple: true,
       dialogTitle: 'Attach trade screenshots',
     );
     if (picked.isEmpty) return;
