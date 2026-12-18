@@ -55,6 +55,20 @@ void main() {
     await goals.archiveGoal(id);
     expect(await goals.getAllGoals(), isEmpty);
 
+    // Soft / unstructured goal: text only, empty symbol + 0 USD.
+    final softId = await goals.saveGoal(
+      const Goal(
+        goalText: 'get more DASH this year',
+        targetAssetSymbol: '',
+        targetValueUsd: 0,
+      ),
+    );
+    final soft = (await goals.getAllGoals()).single;
+    expect(soft.id, softId);
+    expect(soft.goalText, 'get more DASH this year');
+    expect(soft.targetAssetSymbol, '');
+    expect(soft.targetValueUsd, 0);
+
     await raw.close();
   });
 }
